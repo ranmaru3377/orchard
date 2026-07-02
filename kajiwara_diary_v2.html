@@ -661,6 +661,17 @@ const FIREBASE_CONFIG = {
   </div>
 
   <div class="card">
+    <div class="card-title">📍 園地（複数選択可）</div>
+    <div class="variety-grid" id="field-btns">
+      <button class="variety-btn" onclick="multiToggle(this,'field')">長洲園</button>
+      <button class="variety-btn" onclick="multiToggle(this,'field')">新図園(畑)</button>
+      <button class="variety-btn" onclick="multiToggle(this,'field')">新図園(山)</button>
+      <button class="variety-btn" onclick="multiToggle(this,'field')">自宅園</button>
+      <button class="variety-btn variety-general" onclick="multiToggle(this,'field')">全園</button>
+    </div>
+  </div>
+
+  <div class="card">
     <div class="card-title">🍐 品種（複数選択可）</div>
     <div class="variety-grid" id="variety-btns">
       <button class="variety-btn" onclick="multiToggle(this,'variety')">新高</button>
@@ -698,10 +709,11 @@ const FIREBASE_CONFIG = {
       <button class="work-btn" onclick="multiToggle(this,'work')">その他</button>
     </div>
     <div style="margin-top:10px;">
-      <label style="font-size:0.72rem;color:var(--text-light);">作業メモ（自由入力）</label>
-      <input type="text" id="work-note" placeholder="例：新高3列目まで完了、明日続き"
+      <label style="font-size:0.72rem;color:var(--text-light);">作業メモ（自由入力・改行できます）</label>
+      <textarea id="work-note" rows="3" placeholder="例：新高3列目まで完了&#10;明日続き"
         style="width:100%;margin-top:4px;padding:8px 10px;border:1.5px solid var(--border);
-               border-radius:8px;font-size:0.85rem;font-family:'Noto Sans JP',sans-serif;">
+               border-radius:8px;font-size:0.85rem;font-family:'Noto Sans JP',sans-serif;
+               resize:vertical;line-height:1.5;"></textarea>
     </div>
     <div style="display:flex;gap:10px;margin-top:10px;">
       <div style="flex:1;">
@@ -761,7 +773,9 @@ const FIREBASE_CONFIG = {
 <!-- 10年日記ページ -->
 <div id="page-decade" class="page">
   <div class="date-nav">
+    <button class="btn-today" onclick="stepDecadeDate(-1)" title="前日" style="min-width:38px;">‹</button>
     <input type="date" id="decade-date">
+    <button class="btn-today" onclick="stepDecadeDate(1)" title="翌日" style="min-width:38px;">›</button>
     <button class="btn-today" onclick="setDecadeToday()">今日</button>
   </div>
   <div id="decade-content"></div>
@@ -984,6 +998,7 @@ async function syncToSheet(dateStr, rec) {
     accumTemp: (function(){ var r=computeAccumTemp(dateStr); return r?r.sum:''; })(),
     precip: rec.precip || '',
     windSpeed: rec.windSpeed || '',
+    fields: (rec.fields || []).join('・'),
     varieties: (rec.varieties || []).join('・'),
     works: (rec.works || []).join('・'),
     workNote: rec.workNote || '',
@@ -1022,6 +1037,7 @@ async function syncAllToSheet() {
         tempMin: rec.tempMin || '',
         precip: rec.precip || '',
         windSpeed: rec.windSpeed || '',
+        fields: (rec.fields || []).join('・'),
         varieties: (rec.varieties || []).join('・'),
         works: (rec.works || []).join('・'),
         workNote: rec.workNote || '',
@@ -1169,6 +1185,14 @@ function setDecadeToday() {
   document.getElementById('decade-date').addEventListener('change', renderDecade);
   renderDecade();
 }
+// ＜＞ で表示日を1日ずつ前後
+function stepDecadeDate(delta) {
+  const el = document.getElementById('decade-date');
+  const base = el.value ? new Date(el.value + 'T00:00:00') : new Date();
+  base.setDate(base.getDate() + delta);
+  el.value = toDateStr(base);
+  renderDecade();
+}
 
 function toDateStr(d) {
   return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
@@ -1247,7 +1271,7 @@ function loadRecordToForm(dateStr) {
   updateAccumTemp();
   const rec = records[dateStr];
   // この日の保存状態を表示（記録があれば「保存済み」、なければ「未保存」）
-  if(rec && (rec.weather||rec.memo||rec.works||rec.varieties)) markDiarySaved(); else markDiaryDirty();
+  if(rec && (rec.weather||rec.memo||rec.works||rec.varieties||rec.fields||rec.workNote)) markDiarySaved(); else markDiaryDirty();
   if(!rec) return;
   // 天気
   if(rec.weather) {
@@ -1271,6 +1295,12 @@ function loadRecordToForm(dateStr) {
   if(rec.windSpeed !== undefined && rec.windSpeed !== '' && wind) { wind.value = rec.windSpeed; wind.classList.toggle('auto-filled', !!rec.jmaImported); }
   const badge = document.getElementById('weather-auto-badge');
   if(badge) badge.innerHTML = rec.jmaImported ? '<span class="auto-badge">気象庁取込</span>' : '';
+  // 園地
+  if(rec.fields) {
+    document.querySelectorAll('#field-btns .variety-btn').forEach(b => {
+      if(rec.fields.includes(b.textContent.trim())) b.classList.add('selected');
+    });
+  }
   // 品種
   if(rec.varieties) {
     document.querySelectorAll('#variety-btns .variety-btn').forEach(b => {
@@ -1331,6 +1361,7 @@ function saveRecord() {
   const windEl    = document.getElementById('wind-speed');
   const precip    = precipEl  ? precipEl.value  : '';
   const windSpeed = windEl    ? windEl.value     : '';
+  const fields = [...document.querySelectorAll('#field-btns .variety-btn.selected')].map(b => b.textContent.trim());
   const varieties = [...document.querySelectorAll('#variety-btns .variety-btn.selected')].map(b => b.textContent.trim());
   const works = [...document.querySelectorAll('#work-btns .work-btn.selected')].map(b => b.textContent.trim());
   const memo = document.getElementById('memo').value.trim();
@@ -1338,7 +1369,7 @@ function saveRecord() {
   const workHours   = document.getElementById('work-hours').value;
 
   const existing2 = records[dateStr] || {};
-  records[dateStr] = { ...existing2, weather, weatherNote, tempMax, tempMin, tempAvg, precip, windSpeed, varieties, works, workNote, memo, workerCount, workHours };
+  records[dateStr] = { ...existing2, weather, weatherNote, tempMax, tempMin, tempAvg, precip, windSpeed, fields, varieties, works, workNote, memo, workerCount, workHours };
   saveAll();
   updateAccumTemp();
   markDiaryDone(dateStr);                    // クラウドに「記入済」の印（20時通知の判定用）
@@ -1389,11 +1420,11 @@ function renderDecade() {
       const ws = Array.isArray(rec.weather) ? rec.weather : (rec.weather ? [rec.weather] : []);
       ws.forEach(w => chips += `<span class="meta-chip">${w}</span>`);
       if(rec.weatherNote) chips += `<span class="meta-chip" style="font-style:italic;">📝${rec.weatherNote}</span>`;
-      if(rec.workNote) chips += `<span class="meta-chip work" style="font-style:italic;">🔧${rec.workNote}</span>`;
       if(rec.tempMax) chips += `<span class="meta-chip weather-data">最高${rec.tempMax}℃</span>`;
       if(rec.tempMin) chips += `<span class="meta-chip weather-data">最低${rec.tempMin}℃</span>`;
       if(rec.precip && rec.precip!='0') chips += `<span class="meta-chip weather-data">雨${rec.precip}mm</span>`;
       if(rec.windSpeed) chips += `<span class="meta-chip weather-data">風${rec.windSpeed}m/s</span>`;
+      (rec.fields || []).forEach(f => chips += `<span class="meta-chip" style="background:#e8f0fe;border-color:#9db8e8;color:#2a5aa8;">📍${f}</span>`);
       (rec.varieties || []).forEach(v => chips += `<span class="meta-chip">${v}</span>`);
       (rec.works || []).forEach(w => chips += `<span class="meta-chip work">${w}</span>`);
       if(rec.workerCount) chips += `<span class="meta-chip" style="background:#fff8e1;border-color:#f0c040;">👥${rec.workerCount}人</span>`;
@@ -1401,7 +1432,8 @@ function renderDecade() {
 
       bodyHtml = `
         <div class="meta">${chips || '<span class="no-record">気象・作業の記録なし</span>'}</div>
-        ${rec.memo ? `<div class="memo-text">${escapeHtml(rec.memo)}</div>` : ''}
+        ${rec.workNote ? `<div class="memo-text" style="white-space:pre-wrap;border-left-color:var(--brown-light);">🔧 ${escapeHtml(rec.workNote)}</div>` : ''}
+        ${rec.memo ? `<div class="memo-text" style="white-space:pre-wrap;">${escapeHtml(rec.memo)}</div>` : ''}
       `;
     } else {
       bodyHtml = `<span class="no-record">記録なし</span>`;
@@ -1458,6 +1490,7 @@ function renderList() {
     ws2.forEach(w => chips += `<span class="meta-chip">${w}</span>`);
     if(rec.tempMax) chips += `<span class="meta-chip weather-data">最高${rec.tempMax}℃</span>`;
     if(rec.precip && parseFloat(rec.precip)>0) chips += `<span class="meta-chip weather-data">雨${rec.precip}mm</span>`;
+    (rec.fields||[]).forEach(f => chips += `<span class="meta-chip" style="background:#e8f0fe;border-color:#9db8e8;color:#2a5aa8;">📍${f}</span>`);
     (rec.varieties||[]).forEach(v => chips += `<span class="meta-chip">${v}</span>`);
     (rec.works||[]).forEach(w => chips += `<span class="meta-chip work">${w}</span>`);
     if(rec.workerCount) chips += `<span class="meta-chip" style="background:#fff8e1;border-color:#f0c040;">👥${rec.workerCount}人</span>`;
@@ -1466,6 +1499,7 @@ function renderList() {
       <div class="list-item" onclick="jumpToRecord('${k}')">
         <div class="list-date">${label}${rec.jmaImported?'<span class="auto-badge">気象庁</span>':''}</div>
         <div class="list-chips">${chips}</div>
+        ${rec.workNote ? `<div class="list-memo" style="white-space:pre-wrap;">🔧 ${escapeHtml(rec.workNote)}</div>` : ''}
         ${rec.memo ? `<div class="list-memo">${escapeHtml(rec.memo)}</div>` : ''}
       </div>
     `;
