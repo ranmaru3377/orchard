@@ -1711,43 +1711,49 @@ function importCSV(input) {
 function parseJmaCSV(text) {
   const lines = text.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
   let count = 0;
-  let colYear=-1,colMonth=-1,colDay=-1,colTMax=-1,colTMin=-1,colTAvg=-1,colPrec=-1,colWind=-1;
+  let colYear=-1,colMonth=-1,colDay=-1,colDate=-1,colTMax=-1,colTMin=-1,colTAvg=-1,colPrec=-1,colWind=-1;
   let headerParsed = false;
+  const DATE_RE = /(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/;
 
   for(let i=0; i<lines.length; i++){
     const cols = splitCSV(lines[i]);
     if(!headerParsed){
-      // 年・月・日が含まれるヘッダー行を探す
       const j = cols.join('');
+      // 「年月日」1列（例:2025/4/1）と、年・月・日が別列の両方に対応
       if(j.includes('年') && j.includes('月') && j.includes('日')){
         cols.forEach((c,idx)=>{
           const s=c.trim();
-          if(s==='年') colYear=idx;
-          if(s==='月') colMonth=idx;
-          if(s==='日') colDay=idx;
+          if((s.includes('年月日')||s==='月日'||s==='日付')&&colDate<0) colDate=idx;
+          if(s==='年'&&colYear<0) colYear=idx;
+          if(s==='月'&&colMonth<0) colMonth=idx;
+          if(s==='日'&&colDay<0) colDay=idx;
         });
       }
-      // 気温・降水量・風速の列を探す（複数行にわたることがある）
+      // 気温・降水量・風速の列（最初の一致＝実測値の列。以降は品質情報・均質番号なので採らない）
       cols.forEach((c,idx)=>{
         const s=c.trim();
-        if((s.includes('最高')&&s.includes('気温'))||(s==='最高')) colTMax=idx;
-        if((s.includes('最低')&&s.includes('気温'))||(s==='最低')) colTMin=idx;
-        if((s.includes('平均')&&s.includes('気温'))&&colTAvg===-1) colTAvg=idx;
-        if(s.includes('降水量')&&colPrec===-1) colPrec=idx;
-        if((s.includes('最大')&&s.includes('風速'))&&colWind===-1) colWind=idx;
+        if((s.includes('最高')&&s.includes('気温'))&&colTMax<0) colTMax=idx;
+        if((s.includes('最低')&&s.includes('気温'))&&colTMin<0) colTMin=idx;
+        if((s.includes('平均')&&s.includes('気温'))&&colTAvg<0) colTAvg=idx;
+        if(s.includes('降水量')&&colPrec<0) colPrec=idx;
+        if((s.includes('最大')&&s.includes('風速'))&&colWind<0) colWind=idx;
       });
-      if(colDay>=0) { headerParsed=true; }
+      if(colDate>=0 || colDay>=0) { headerParsed=true; }
       continue;
     }
-    if(cols.length<3) continue;
+    if(cols.length<2) continue;
 
     let year,month,day;
-    if(colYear>=0&&colMonth>=0&&colDay>=0){
+    if(colDate>=0){
+      const m=String(cols[colDate]||'').match(DATE_RE);
+      if(m){year=+m[1];month=+m[2];day=+m[3];} else continue;
+    } else if(colYear>=0&&colMonth>=0&&colDay>=0){
       year=parseInt(cols[colYear]);month=parseInt(cols[colMonth]);day=parseInt(cols[colDay]);
     } else {
-      const m=cols[0].trim().match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
-      if(m){year=parseInt(m[1]);month=parseInt(m[2]);day=parseInt(m[3]);}
-      else continue;
+      // どの列でも日付らしき値を探す
+      let m=null;
+      for(const cell of cols){ m=String(cell).match(DATE_RE); if(m) break; }
+      if(m){year=+m[1];month=+m[2];day=+m[3];} else continue;
     }
     if(!year||!month||!day||isNaN(year)) continue;
 
