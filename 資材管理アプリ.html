@@ -436,7 +436,7 @@ function delSub(i){
 
 function exportJson(){
   const data=JSON.stringify({materials,cats,subsByCat},null,2);
-  const fname='kajiwara_shizai_'+new Date().toISOString().slice(0,10)+'.json';
+  const fname='kajiwara_shizai_'+new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)+'.json';
   try{ if(navigator.share){ const f=new File([data],fname,{type:'application/json'}); navigator.share({files:[f],title:'資材データ'}).catch(()=>dl(data,fname)); } else dl(data,fname); }catch(e){ dl(data,fname); }
 }
 function dl(data,fname){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'})); a.download=fname; document.body.appendChild(a); a.click(); setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(a.href);},100); }
@@ -492,7 +492,7 @@ initFirebase();
 </script>
 <script>
 /* アプリバージョン表示 */
-(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:9px;color:#888;background:rgba(255,255,255,0.55);padding:1px 6px;border-radius:7px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
+(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:13px;font-weight:700;color:#555;background:rgba(255,255,255,0.85);padding:3px 10px;border-radius:9px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
 </script>
 </body>
 </html>

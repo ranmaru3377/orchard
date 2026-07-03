@@ -108,7 +108,7 @@ input[type=text],input[type=date],select{width:100%;padding:9px 10px;border:1.5p
   </div>
 
   <div class="card">
-    <div class="card-title">🏷️ 分類（1つ選択）</div>
+    <div class="card-title">🏷️ 分類（複数選択できます）</div>
     <div class="btn-group" id="cat-btns"></div>
     <div style="margin-top:8px;display:flex;gap:6px;">
       <input type="text" id="new-cat" placeholder="分類を追加" style="font-size:0.85rem;">
@@ -163,8 +163,10 @@ const DEFAULT_CATS=['JA・農協','行政・市役所','出荷・市場','補助
 // ====== 状態 ======
 let docs = [];
 let cats = DEFAULT_CATS.slice();
-let selCat='';
+let selCats=[];
 let pendingFile=null; // {dataUrl, name, mime, isPdf, thumb}
+// 書類の分類を配列で取得（旧データの単一 category にも対応）
+function docCats(d){ return (d.categories&&d.categories.length)?d.categories:(d.category?[d.category]:[]); }
 
 function init(){
   renderCatBtns();
@@ -177,8 +179,8 @@ function renderCatBtns(){
   c.innerHTML='';
   cats.forEach(v=>{
     const b=document.createElement('button');b.className='opt';b.textContent=v;
-    if(v===selCat)b.classList.add('selected');
-    b.onclick=()=>{document.querySelectorAll('#cat-btns .opt').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');selCat=v;};
+    if(selCats.includes(v))b.classList.add('selected');
+    b.onclick=()=>{ if(selCats.includes(v)){selCats=selCats.filter(x=>x!==v);b.classList.remove('selected');} else {selCats.push(v);b.classList.add('selected');} };
     c.appendChild(b);
   });
   const s=document.getElementById('list-cat'); if(s){const cur=s.value;s.innerHTML='<option value="">すべての分類</option>'+cats.map(c=>`<option value="${c}">${c}</option>`).join('');s.value=cur;}
@@ -190,7 +192,7 @@ function addCat(){
   cats.push(n);el.value='';renderCatBtns();scheduleSync();
 }
 
-function setToday(){document.getElementById('rec-date').value=new Date().toISOString().slice(0,10);}
+function setToday(){document.getElementById('rec-date').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);}
 
 function showPage(name,e){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -265,7 +267,7 @@ async function saveDoc(){
   const date=document.getElementById('rec-date').value;
   const title=document.getElementById('title').value.trim();
   if(!date){alert('日付を選んでください');return;}
-  if(!selCat){alert('分類を選んでください');return;}
+  if(!selCats.length){alert('分類を選んでください');return;}
   if(!title){alert('タイトルを入力してください');return;}
   if(!pendingFile){alert('写真かPDFを選んでください');return;}
 
@@ -287,7 +289,7 @@ async function saveDoc(){
     msg.textContent='⚠️ 保存失敗：'+err.message; btn.disabled=false; return;
   }
 
-  const doc={ id, date, category:selCat, title,
+  const doc={ id, date, categories:selCats.slice(), category:selCats[0]||'', title,
     type:pendingFile.isPdf?'pdf':'image', name:pendingFile.name,
     driveUrl, inlineImg, thumb:pendingFile.thumb||'',
     note:document.getElementById('note').value.trim() };
@@ -316,15 +318,15 @@ function renderList(){
   const fc=document.getElementById('list-cat').value;
   const q=(document.getElementById('list-q').value||'').toLowerCase();
   let rows=docs.filter(d=>{
-    if(fc&&d.category!==fc)return false;
+    if(fc&&!docCats(d).includes(fc))return false;
     if(q&&!(d.title||'').toLowerCase().includes(q)&&!(d.note||'').toLowerCase().includes(q))return false;
     return true;
   });
   if(!rows.length){el.innerHTML='<div class="empty">📭 該当する書類がありません<br><small>「➕ 登録」から追加してください</small></div>';return;}
   rows.sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
-  // 分類ごとにグループ
+  // 分類ごとにグループ（複数分類の書類は各分類に表示。絞り込み中はその分類のみ）
   const groups={};
-  rows.forEach(d=>{(groups[d.category]=groups[d.category]||[]).push(d);});
+  rows.forEach(d=>{ let cs=docCats(d); if(!cs.length)cs=['（未分類）']; if(fc)cs=cs.filter(c=>c===fc); cs.forEach(c=>{(groups[c]=groups[c]||[]).push(d);}); });
   let html='';
   Object.keys(groups).forEach(cat=>{
     html+=`<div class="cat-head">🏷️ ${cat}（${groups[cat].length}）</div>`;
@@ -342,6 +344,7 @@ function renderList(){
         <div class="doc-body">
           <div class="doc-title">${escapeHtml(d.title)}</div>
           <div class="doc-meta">${y}/${+m}/${+dd}　${d.type==='pdf'?'PDF':'写真'}</div>
+          ${docCats(d).length>1?`<div style="margin-top:3px;">${docCats(d).map(c=>`<span class="doc-cat">${escapeHtml(c)}</span>`).join(' ')}</div>`:''}
           ${d.note?`<div class="doc-meta">📝${escapeHtml(d.note)}</div>`:''}
         </div>
         <div class="doc-actions">
@@ -418,7 +421,7 @@ initFirebase();
 </script>
 <script>
 /* アプリバージョン表示 */
-(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:9px;color:#888;background:rgba(255,255,255,0.55);padding:1px 6px;border-radius:7px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
+(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:13px;font-weight:700;color:#555;background:rgba(255,255,255,0.85);padding:3px 10px;border-radius:9px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
 </script>
 </body>
 </html>

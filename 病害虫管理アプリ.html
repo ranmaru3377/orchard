@@ -713,7 +713,7 @@ body { display: flex; flex-direction: column; }
   min-height: 34px; display: flex; align-items: center;
 }
 .otab.active { color: #fff; border-color: rgba(255,255,255,0.8); background: rgba(255,255,255,0.18); }
-#app-version { margin-left: auto; align-self: center; color: #fff; font-size: 11px; font-weight: 600; opacity: 0.9; white-space: nowrap; padding-left: 10px; flex-shrink: 0; }
+#app-version { margin-left: auto; align-self: center; color: #fff; font-size: 14px; font-weight: 700; opacity: 0.95; white-space: nowrap; padding-left: 10px; flex-shrink: 0; }
 
 /* メインエリア（地図が全面） */
 #main { position: relative; flex: 1; overflow: hidden; }
@@ -3281,7 +3281,7 @@ initFirebase();
 </script>
 <script>
 /* アプリバージョン表示 */
-(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var tag=document.getElementById('app-version');if(tag){tag.textContent='v'+v;return;}var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:9px;color:#888;background:rgba(255,255,255,0.55);padding:1px 6px;border-radius:7px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
+(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var tag=document.getElementById('app-version');if(tag){tag.textContent='v'+v;return;}var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:13px;font-weight:700;color:#555;background:rgba(255,255,255,0.85);padding:3px 10px;border-radius:9px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
 </script>
 </body>
 </html>

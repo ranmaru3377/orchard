@@ -446,7 +446,7 @@ function markFormDirty(){
   else { b.textContent='💾 保存する'; b.style.background=''; }
 }
 
-function setToday(){document.getElementById('rec-date').value=new Date().toISOString().slice(0,10);}
+function setToday(){document.getElementById('rec-date').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);}
 
 function showPage(name,e){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -459,7 +459,7 @@ function showPage(name,e){
 }
 
 // ====== 残数（袋種ごと） ======
-function stockToday(){document.getElementById('stock-date').value=new Date().toISOString().slice(0,10);}
+function stockToday(){document.getElementById('stock-date').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);}
 function stockAdjust(n){
   const el=document.getElementById('stock-count');
   el.value=Math.max(0,(parseInt(el.value)||0)+n);
@@ -680,7 +680,7 @@ function editField(id,field,val){
 
 function addRow(){ addRows(1); }
 function addRows(n){
-  const today=new Date().toISOString().slice(0,10);
+  const today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
   for(let i=0;i<n;i++){
     records.push({id:Date.now()+Math.floor(Math.random()*100000)+i,date:today,variety:'',count:0,bagType:'',field:'',block:'',workers:'',hours:'',note:''});
   }
@@ -764,7 +764,7 @@ function downloadCSV(){
   const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'}); // BOM付きでExcel文字化け防止
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
-  a.download='袋かけ記録_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.download='袋かけ記録_'+new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)+'.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
@@ -928,7 +928,7 @@ initFirebase();
 </script>
 <script>
 /* アプリバージョン表示 */
-(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:9px;color:#888;background:rgba(255,255,255,0.55);padding:1px 6px;border-radius:7px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
+(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:13px;font-weight:700;color:#555;background:rgba(255,255,255,0.85);padding:3px 10px;border-radius:9px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
 </script>
 </body>
 </html>
