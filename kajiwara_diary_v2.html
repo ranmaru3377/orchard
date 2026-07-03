@@ -1581,8 +1581,12 @@ function updateAccumTemp(){
       const yy=y-k;
       const rr=(k===0)?r:computeAccumTemp(yy+'-'+mmdd);
       const labelYear=`${yy}年（${k===0?'今年':k===1?'昨年':'一昨年'}）`;
+      const bloomYY=getBloomMap()[String(yy)];
+      const bloomTxt=bloomYY
+        ? `<span style="font-size:0.7rem;color:#c0729a;">🌸満開 ${+bloomYY.slice(5,7)}/${+bloomYY.slice(8,10)}</span>`
+        : `<span style="font-size:0.7rem;color:#bbb;">🌸満開日未設定</span>`;
       if(!rr){
-        rows.push(`<div style="padding:3px 0;color:#999;">${labelYear}：<span style="font-size:0.76rem;">満開日/気温データ未登録</span></div>`);
+        rows.push(`<div style="padding:3px 0;color:#999;border-bottom:1px solid #f0f0f0;">${labelYear}：<span style="font-size:0.76rem;">気温データ未登録</span>　${bloomTxt}</div>`);
         continue;
       }
       let diffTxt='';
@@ -1593,7 +1597,7 @@ function updateAccumTemp(){
         diffTxt=`　<span style="color:${col};font-weight:700;">今年 ${sign}${Math.abs(diff).toFixed(1)}℃</span>`;
       }
       const miss=rr.have<rr.total?`<span style="font-size:0.7rem;color:#999;">（${rr.total-rr.have}日未取得）</span>`:'';
-      rows.push(`<div style="padding:3px 0;border-bottom:1px solid #f0f0f0;">${labelYear}：<b style="color:#1a6fa3;">${rr.sum.toFixed(1)}℃</b>${diffTxt}${miss}</div>`);
+      rows.push(`<div style="padding:3px 0;border-bottom:1px solid #f0f0f0;">${labelYear}：<b style="color:#1a6fa3;">${rr.sum.toFixed(1)}℃</b>${diffTxt}${miss}　${bloomTxt}</div>`);
     }
     cmp.innerHTML=`<div style="font-weight:700;color:#2d5016;margin-bottom:2px;">📊 ${mdLabel} の積算温度 3年比較</div>`+rows.join('');
   }
