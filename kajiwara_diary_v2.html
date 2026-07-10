@@ -741,7 +741,7 @@ const FIREBASE_CONFIG = {
     <div id="labor-info" style="display:none;margin-top:10px;background:#e4f1fb;border:1px solid #1a6fa3;border-radius:8px;padding:10px 12px;">
       <div id="labor-info-text" style="font-size:0.82rem;color:#1a5a8a;"></div>
       <div style="display:flex;gap:8px;margin-top:8px;">
-        <button type="button" onclick="applyLaborToDiary()" style="flex:1;padding:8px;border:1px solid #1a6fa3;background:#fff;color:#1a6fa3;border-radius:7px;font-size:0.78rem;font-weight:600;cursor:pointer;font-family:inherit;">この値を人数・時間に反映</button>
+        <button type="button" onclick="applyLaborToDiary()" style="flex:1;padding:8px;border:1px solid #1a6fa3;background:#fff;color:#1a6fa3;border-radius:7px;font-size:0.78rem;font-weight:600;cursor:pointer;font-family:inherit;">📥 日誌に取り込む（作業・園地・人数・時間）</button>
         <a href="労働時間管理アプリ.html" style="flex:1;padding:8px;background:#1a6fa3;color:#fff;border-radius:7px;font-size:0.78rem;font-weight:600;text-align:center;text-decoration:none;">⏱️ 労働時間管理を開く</a>
       </div>
     </div>
@@ -1078,15 +1078,24 @@ window.onload = function() {
 
 // ===== 労働時間管理アプリとの連携（読み取り専用） =====
 let laborRecords = [];
+let baggingRecords = [];
+let sprayRecords = [];
 let laborApplyVal = null;
 function initLaborLink(){
   if(typeof firebase==='undefined') return;
   try{
     firebase.initializeApp(FIREBASE_CONFIG);
+    const refresh=()=>{ const d=document.getElementById('rec-date'); if(d && d.value) updateLaborInfo(d.value); };
     firebase.database().ref('kajiwara_labor/records').on('value', s=>{
       laborRecords = s.val() || [];
-      const d=document.getElementById('rec-date');
-      if(d && d.value) updateLaborInfo(d.value);
+      refresh();
+    });
+    // 袋かけ・農薬散布の記録も読み取り専用で参照（日誌へのワンタップ取り込み用）
+    firebase.database().ref('kajiwara_bagging').on('value', s=>{
+      const d=s.val(); baggingRecords=(d&&Array.isArray(d.records))?d.records:[]; refresh();
+    });
+    firebase.database().ref('kajiwara_spray').on('value', s=>{
+      const d=s.val(); sprayRecords=(d&&Array.isArray(d.records))?d.records:[]; refresh();
     });
     initDiarySync();
   }catch(e){ console.error(e); }
@@ -1139,27 +1148,84 @@ function initDiarySync(){
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') diaryPush(); });
   window.addEventListener('pagehide', diaryPush);
 }
+// 園地名の表記ゆれを日誌のボタン名に揃える（労働時間・袋かけは「新図園畑」等のため）
+function normFieldName(f){
+  const m={'新図園畑':'新図園(畑)','新図園山':'新図園(山)'};
+  return m[f]||f;
+}
 function updateLaborInfo(dateStr){
   const box=document.getElementById('labor-info'); if(!box) return;
-  const recs=laborRecords.filter(r=>r && r.date===dateStr);
-  if(!recs.length){ box.style.display='none'; laborApplyVal=null; return; }
-  const byPerson={};
-  recs.forEach(r=>{ byPerson[r.person]=(byPerson[r.person]||0)+(parseFloat(r.hours)||0); });
-  const persons=Object.keys(byPerson);
-  const totalH=persons.reduce((s,p)=>s+byPerson[p],0);
+  const labRecs=laborRecords.filter(r=>r && r.date===dateStr);
+  const bagRecs=baggingRecords.filter(r=>r && r.date===dateStr);
+  const sprRecs=sprayRecords.filter(r=>r && r.date===dateStr);
+  if(!labRecs.length && !bagRecs.length && !sprRecs.length){ box.style.display='none'; laborApplyVal=null; return; }
   const r1=h=>Math.round(h*10)/10;
-  const detail=persons.map(p=>`${p} ${r1(byPerson[p])}h`).join('、');
+  const lines=[];
+  const worksSet=new Set(), fieldsSet=new Set(), noteLines=[];
+  let workers=null, hours=null;
+
+  // --- 労働時間管理 ---
+  if(labRecs.length){
+    const byPerson={};
+    labRecs.forEach(r=>{ byPerson[r.person]=(byPerson[r.person]||0)+(parseFloat(r.hours)||0); });
+    const persons=Object.keys(byPerson);
+    const totalH=persons.reduce((s,p)=>s+byPerson[p],0);
+    workers=persons.length; hours=r1(totalH);
+    const detail=persons.map(p=>`${p} ${r1(byPerson[p])}h`).join('、');
+    // 作業内容・園地も取り込み候補に
+    const diaryWorks=[...document.querySelectorAll('#work-btns .work-btn')].map(b=>b.textContent.trim());
+    const unmatched=new Set();
+    labRecs.forEach(r=>{
+      (Array.isArray(r.works)?r.works:(r.work?[r.work]:[])).forEach(w=>{
+        if(diaryWorks.includes(w)) worksSet.add(w); else if(w&&w!=='その他') unmatched.add(w);
+      });
+      if(r.field) fieldsSet.add(normFieldName(r.field));
+    });
+    if(unmatched.size){ worksSet.add('その他'); noteLines.push([...unmatched].join('・')); }
+    lines.push(`⏱️ <b>労働時間管理</b>：${persons.length}人・延べ ${r1(totalH)}時間 <span style="font-size:0.74rem">（${detail}）</span>`);
+  }
+  // --- 袋かけ ---
+  if(bagRecs.length){
+    const byVar={}; let bagTotal=0;
+    bagRecs.forEach(r=>{ const c=parseInt(r.count)||0; bagTotal+=c; if(r.variety) byVar[r.variety]=(byVar[r.variety]||0)+c; if(r.field) fieldsSet.add(normFieldName(r.field)); });
+    worksSet.add('袋かけ');
+    const varTxt=Object.keys(byVar).map(v=>`${v}${byVar[v]}枚`).join('・');
+    lines.push(`🛍️ <b>袋かけ</b>：合計 ${bagTotal}枚 <span style="font-size:0.74rem">（${varTxt}）</span>`);
+    noteLines.push(`袋かけ ${varTxt}`);
+  }
+  // --- 農薬散布 ---
+  if(sprRecs.length){
+    const chems=[]; sprRecs.forEach(r=>{ (r.chems||[]).forEach(c=>{ if(c.name&&!chems.includes(c.name)) chems.push(c.name); }); (r.field||'').split('・').filter(Boolean).forEach(f=>fieldsSet.add(normFieldName(f))); });
+    worksSet.add('防除（農薬）');
+    lines.push(`🧪 <b>農薬散布</b>：${chems.join('、')}`);
+    noteLines.push(`散布：${chems.join('、')}`);
+  }
+
+  laborApplyVal={ workers, hours, works:[...worksSet], fields:[...fieldsSet], noteLines };
+  const sug=[];
+  if(laborApplyVal.works.length) sug.push('作業：'+laborApplyVal.works.join('・'));
+  if(laborApplyVal.fields.length) sug.push('園地：'+laborApplyVal.fields.join('・'));
   box.style.display='block';
   document.getElementById('labor-info-text').innerHTML=
-    `⏱️ <b>この日の労働（労働時間管理より）</b>：${persons.length}人・延べ ${r1(totalH)}時間<br>`+
-    `<span style="font-size:0.74rem">${detail}</span>`;
-  laborApplyVal={ workers:persons.length, hours:r1(totalH) };
+    lines.join('<br>')+(sug.length?`<br><span style="font-size:0.74rem;color:#666;">→ ${sug.join('　')}</span>`:'');
 }
 function applyLaborToDiary(){
   if(!laborApplyVal) return;
-  const wc=document.getElementById('worker-count'); if(wc) wc.value=laborApplyVal.workers;
-  const wh=document.getElementById('work-hours');   if(wh) wh.value=laborApplyVal.hours;
+  // 人数・時間
+  if(laborApplyVal.workers!=null){ const wc=document.getElementById('worker-count'); if(wc) wc.value=laborApplyVal.workers; }
+  if(laborApplyVal.hours!=null){ const wh=document.getElementById('work-hours'); if(wh) wh.value=laborApplyVal.hours; }
+  // 作業種類・園地のボタンを選択（既存の選択は残す）
+  (laborApplyVal.works||[]).forEach(w=>{
+    document.querySelectorAll('#work-btns .work-btn').forEach(b=>{ if(b.textContent.trim()===w) b.classList.add('selected'); });
+  });
+  (laborApplyVal.fields||[]).forEach(f=>{
+    document.querySelectorAll('#field-btns .variety-btn').forEach(b=>{ if(b.textContent.trim()===f) b.classList.add('selected'); });
+  });
+  // 作業メモが空なら要約を下書き
+  const wn=document.getElementById('work-note');
+  if(wn && !wn.value.trim() && (laborApplyVal.noteLines||[]).length) wn.value=laborApplyVal.noteLines.join('\n');
   if(typeof updateManHours==='function') updateManHours();
+  if(typeof markDiaryDirty==='function') markDiaryDirty();
 }
 
 // その日に実際の記入があれば、クラウドに「記入済」の印をつける（20時通知の判定用）
