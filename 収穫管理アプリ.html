@@ -127,7 +127,7 @@ input[type=number],input[type=text]{width:100%;padding:9px 10px;border:1.5px sol
     <input type="text" id="note" placeholder="例：A品中心、玉太り良好">
   </div>
 
-  <button class="btn-save" onclick="saveRecord()">💾 保存する</button>
+  <button class="btn-save" id="save-btn" onclick="saveRecord()">💾 保存する</button>
   <div class="save-msg" id="save-msg">✅ 保存しました！</div>
   <div class="sync-status" id="sync-status"></div>
 </div>
@@ -170,6 +170,7 @@ const GAS_URL='';
 const VARIETIES=['愛甘水','甘ひびき','あきあかり','あきづき','豊水','南水','甘太','かおり','秋麗','新高','ヤーリー','その他'];
 const FIELDS=['長洲園','新図園畑','新図園山','自宅園'];
 let selVariety='', selField='', seg='variety';
+let editingId=null;
 
 function init(){
   const vb=document.getElementById('variety-btns');
@@ -212,7 +213,8 @@ function updateCum(){
   if(!selVariety){el.textContent='品種を選択';return;}
   const yr=currentYear();
   const now=parseInt(document.getElementById('count').value)||0;
-  const past=records.filter(r=>r.variety===selVariety&&new Date(r.date).getFullYear()===yr).reduce((s,r)=>s+(r.count||0),0);
+  // 編集中の記録は二重計上しないよう除外
+  const past=records.filter(r=>r.variety===selVariety&&new Date(r.date).getFullYear()===yr&&r.id!==editingId).reduce((s,r)=>s+(r.count||0),0);
   el.textContent=(past+now).toLocaleString()+' コンテナ';
 }
 
@@ -222,8 +224,15 @@ function saveRecord(){
   if(!date){alert('日付を選んでください');return;}
   if(!selVariety){alert('品種を選んでください');return;}
   if(count<=0){alert('コンテナ数を入力してください');return;}
-  const rec={id:Date.now(),date,variety:selVariety,field:selField,count,note:document.getElementById('note').value.trim()};
-  records.push(rec);
+  const rec={id:editingId||Date.now(),date,variety:selVariety,field:selField,count,note:document.getElementById('note').value.trim()};
+  if(editingId){
+    records=records.map(r=>r.id===editingId?rec:r);
+    editingId=null;
+    const btn=document.getElementById('save-btn');
+    btn.textContent='💾 保存する'; btn.style.background='';
+  }else{
+    records.push(rec);
+  }
   localStorage.setItem(STORAGE_KEY,JSON.stringify(records));
   syncOne(rec);
   const m=document.getElementById('save-msg');m.classList.add('show');setTimeout(()=>m.classList.remove('show'),2500);
@@ -264,7 +273,10 @@ function renderList(){
     if(r.field)chips+=`<span class="chip field">📍${r.field}</span>`;
     return`<div class="list-item">
       <div class="list-date">${y}年${+m}月${+d}日　${r.variety}　<span style="color:#1565c0">${r.count.toLocaleString()}コンテナ</span>
-        <span style="float:right;color:#ccc;cursor:pointer" onclick="delRec(${r.id})">✕</span></div>
+        <span style="float:right;display:flex;gap:10px;align-items:center;">
+          <span style="color:#1565c0;cursor:pointer;font-size:0.78rem;" onclick="editRec(${r.id})">✏️編集</span>
+          <span style="color:#ccc;cursor:pointer" onclick="delRec(${r.id})">✕</span>
+        </span></div>
       ${chips?`<div class="list-detail">${chips}</div>`:''}
       ${r.note?`<div class="list-detail" style="color:#888">📝${r.note}</div>`:''}
     </div>`;
@@ -276,6 +288,31 @@ function delRec(id){
   records=records.filter(r=>r.id!==id);
   localStorage.setItem(STORAGE_KEY,JSON.stringify(records));
   renderList();
+}
+
+function editRec(id){
+  const rec=records.find(r=>r.id===id);
+  if(!rec)return;
+  editingId=id;
+  // 入力タブへ移動
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('page-input').classList.add('active');
+  document.querySelector('.tab-btn').classList.add('active');
+  // 値を復元
+  document.getElementById('rec-date').value=rec.date;
+  selVariety=rec.variety||'';
+  document.querySelectorAll('#variety-btns .opt').forEach(b=>b.classList.toggle('selected',b.textContent===selVariety));
+  selField=rec.field||'';
+  document.querySelectorAll('#field-btns .opt').forEach(b=>b.classList.toggle('selected',b.textContent===selField));
+  document.getElementById('count').value=rec.count||'';
+  document.getElementById('note').value=rec.note||'';
+  updateCum();
+  // 保存ボタンを「更新」表示に
+  const btn=document.getElementById('save-btn');
+  btn.textContent='💾 この内容で更新する';
+  btn.style.background='#1565c0';
+  window.scrollTo({top:0,behavior:'smooth'});
 }
 
 function setSeg(s){
