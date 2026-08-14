@@ -125,6 +125,10 @@ input[type=number],input[type=text]{width:100%;padding:9px 10px;border:1.5px sol
   <div class="card">
     <div class="card-title">📝 備考</div>
     <input type="text" id="note" placeholder="例：A品中心、玉太り良好">
+    <div style="display:flex;gap:8px;margin-top:9px;align-items:center;">
+      <span style="font-size:0.72rem;color:var(--text-light);">文字色：</span>
+      <div id="note-colors" style="display:flex;gap:7px;"></div>
+    </div>
   </div>
 
   <button class="btn-save" id="save-btn" onclick="saveRecord()">💾 保存する</button>
@@ -171,6 +175,21 @@ const VARIETIES=['愛甘水','甘ひびき','あきあかり','あきづき','�
 const FIELDS=['長洲園','新図園畑','新図園山','自宅園'];
 let selVariety='', selField='', seg='variety';
 let editingId=null;
+// 備考の文字色（'' = 標準グレー）
+const NOTE_COLORS=['','#c0392b','#1565c0','#2e7d32','#e8870c'];
+let selNoteColor='';
+function renderNoteColors(){
+  const box=document.getElementById('note-colors'); if(!box)return;
+  box.innerHTML='';
+  NOTE_COLORS.forEach(c=>{
+    const b=document.createElement('button');
+    b.type='button';
+    b.title=c?'':'標準';
+    b.style.cssText='width:28px;height:28px;border-radius:50%;cursor:pointer;background:'+(c||'#888')+';border:'+(selNoteColor===c?'3px solid #333':'2px solid #ddd')+';padding:0;';
+    b.onclick=()=>{ selNoteColor=c; renderNoteColors(); const n=document.getElementById('note'); if(n) n.style.color=c||''; };
+    box.appendChild(b);
+  });
+}
 
 function init(){
   const vb=document.getElementById('variety-btns');
@@ -187,6 +206,7 @@ function init(){
   });
   setToday();
   document.getElementById('summary-year').value=new Date().getFullYear();
+  renderNoteColors();
 }
 
 function setToday(){document.getElementById('rec-date').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);}
@@ -224,7 +244,7 @@ function saveRecord(){
   if(!date){alert('日付を選んでください');return;}
   if(!selVariety){alert('品種を選んでください');return;}
   if(count<=0){alert('コンテナ数を入力してください');return;}
-  const rec={id:editingId||Date.now(),date,variety:selVariety,field:selField,count,note:document.getElementById('note').value.trim()};
+  const rec={id:editingId||Date.now(),date,variety:selVariety,field:selField,count,note:document.getElementById('note').value.trim(),noteColor:selNoteColor};
   if(editingId){
     records=records.map(r=>r.id===editingId?rec:r);
     editingId=null;
@@ -238,6 +258,7 @@ function saveRecord(){
   const m=document.getElementById('save-msg');m.classList.add('show');setTimeout(()=>m.classList.remove('show'),2500);
   document.getElementById('count').value='';
   document.getElementById('note').value='';
+  selNoteColor=''; renderNoteColors(); document.getElementById('note').style.color='';
   updateCum();
 }
 
@@ -282,7 +303,7 @@ function renderList(){
           <span style="color:#ccc;cursor:pointer" onclick="delRec(${r.id})">✕</span>
         </span></div>
       ${chips?`<div class="list-detail">${chips}</div>`:''}
-      ${r.note?`<div class="list-detail" style="color:#888">📝${r.note}</div>`:''}
+      ${r.note?`<div class="list-detail" style="color:${r.noteColor||'#888'};${r.noteColor?'font-weight:600;':''}">📝${r.note}</div>`:''}
     </div>`;
   }).join('');
 }
@@ -311,6 +332,8 @@ function editRec(id){
   document.querySelectorAll('#field-btns .opt').forEach(b=>b.classList.toggle('selected',b.textContent===selField));
   document.getElementById('count').value=rec.count||'';
   document.getElementById('note').value=rec.note||'';
+  selNoteColor=rec.noteColor||''; renderNoteColors();
+  document.getElementById('note').style.color=selNoteColor||'';
   updateCum();
   // 保存ボタンを「更新」表示に
   const btn=document.getElementById('save-btn');
