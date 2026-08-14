@@ -158,6 +158,7 @@ input[type=number],input[type=text]{width:100%;padding:9px 10px;border:1.5px sol
   <div class="seg">
     <button id="seg-variety" class="active" onclick="setSeg('variety')">品種別</button>
     <button id="seg-field" onclick="setSeg('field')">園地別</button>
+    <button id="seg-day" onclick="setSeg('day')">日別</button>
   </div>
   <div class="card">
     <div class="card-title" id="summary-title">📊 品種別 コンテナ数</div>
@@ -396,7 +397,9 @@ function setSeg(s){
   seg=s;
   document.getElementById('seg-variety').classList.toggle('active',s==='variety');
   document.getElementById('seg-field').classList.toggle('active',s==='field');
-  document.getElementById('summary-title').textContent=s==='variety'?'📊 品種別 コンテナ数':'📊 園地別 コンテナ数';
+  document.getElementById('seg-day').classList.toggle('active',s==='day');
+  document.getElementById('summary-title').textContent=
+    s==='variety'?'📊 品種別 コンテナ数':s==='field'?'📊 園地別 コンテナ数':'📊 日別 コンテナ数';
   renderSummary();
 }
 
@@ -405,6 +408,34 @@ function renderSummary(){
   const el=document.getElementById('summary-content');
   const filtered=records.filter(r=>new Date(r.date).getFullYear()===yr);
   if(filtered.length===0){el.innerHTML='<div class="empty">この年度の記録はありません</div>';return;}
+  // ===== 日別集計 =====
+  if(seg==='day'){
+    const byDate={};
+    filtered.forEach(r=>{
+      if(!byDate[r.date])byDate[r.date]={total:0,vars:{},noHarvest:false};
+      if(r.noHarvest){byDate[r.date].noHarvest=true;return;}
+      byDate[r.date].total+=r.count||0;
+      if(r.variety)byDate[r.date].vars[r.variety]=(byDate[r.date].vars[r.variety]||0)+(r.count||0);
+    });
+    const dates=Object.keys(byDate).sort().reverse();  // 新しい日が上
+    const wd=['日','月','火','水','木','金','土'];
+    let total=0;
+    let html=dates.map(ds=>{
+      const o=byDate[ds]; total+=o.total;
+      const[y,m,d]=ds.split('-');
+      const day=wd[new Date(ds+'T00:00:00').getDay()];
+      if(o.total===0&&o.noHarvest){
+        return`<div class="summary-row"><span class="name" style="color:#999;">${+m}/${+d}(${day})</span><span style="color:#999;font-size:0.82rem;">🚫 収穫なし</span></div>`;
+      }
+      const detail=Object.keys(o.vars).map(v=>`${v}${o.vars[v]}`).join('・');
+      return`<div class="summary-row">
+        <div><span class="name">${+m}/${+d}(${day})</span>${detail?`<div style="font-size:0.72rem;color:#888;margin-top:2px;">${detail}</div>`:''}</div>
+        <span class="v">${o.total.toLocaleString()}コンテナ</span></div>`;
+    }).join('');
+    html+=`<div class="summary-row total"><span class="name">合計（${dates.filter(d=>byDate[d].total>0).length}日）</span><span class="v" style="font-size:1.1rem">${total.toLocaleString()}コンテナ</span></div>`;
+    el.innerHTML=html;
+    return;
+  }
   const keys=seg==='variety'?VARIETIES:FIELDS;
   const keyName=seg==='variety'?'variety':'field';
   let total=0;
