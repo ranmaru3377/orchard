@@ -167,7 +167,7 @@ let records=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');
 const GAS_URL='';
 // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-const VARIETIES=['愛甘水','甘ひびき','あきあかり','あきづき','豊水','南水','甘太','かおり','秋麗','新高','ヤーリー','その他'];
+const VARIETIES=['愛甘水','甘ひびき','あきあかり','あきづき','白パラあきづき','豊水','白パラ豊水','南水','甘太','かおり','秋麗','新高','ヤーリー','その他'];
 const FIELDS=['長洲園','新図園畑','新図園山','自宅園'];
 let selVariety='', selField='', seg='variety';
 let editingId=null;
@@ -266,13 +266,17 @@ function setSync(id,msg){const el=document.getElementById(id);if(el)el.textConte
 function renderList(){
   const el=document.getElementById('list-content');
   if(records.length===0){el.innerHTML='<div class="empty">📭 まだ記録がありません</div>';return;}
+  // その日時点の累計（品種×年ごと）を日付順に積み上げて事前計算
+  const asc=[...records].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+  const cum={}, run={};
+  asc.forEach(r=>{ const key=(r.variety||'')+'|'+new Date(r.date).getFullYear(); run[key]=(run[key]||0)+(r.count||0); cum[r.id]=run[key]; });
   const sorted=[...records].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
   el.innerHTML=sorted.map(r=>{
     const[y,m,d]=r.date.split('-');
     let chips='';
     if(r.field)chips+=`<span class="chip field">📍${r.field}</span>`;
     return`<div class="list-item">
-      <div class="list-date">${y}年${+m}月${+d}日　${r.variety}　<span style="color:#1565c0">${r.count.toLocaleString()}コンテナ</span>
+      <div class="list-date">${y}年${+m}月${+d}日　${r.variety}　<span style="color:#1565c0">${r.count.toLocaleString()}コンテナ</span><span style="color:#888;font-size:0.76rem;font-weight:400;">（累計 ${(cum[r.id]||0).toLocaleString()}）</span>
         <span style="float:right;display:flex;gap:10px;align-items:center;">
           <span style="color:#1565c0;cursor:pointer;font-size:0.78rem;" onclick="editRec(${r.id})">✏️編集</span>
           <span style="color:#ccc;cursor:pointer" onclick="delRec(${r.id})">✕</span>
