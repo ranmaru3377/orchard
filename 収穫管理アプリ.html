@@ -132,6 +132,7 @@ input[type=number],input[type=text]{width:100%;padding:9px 10px;border:1.5px sol
   </div>
 
   <button class="btn-save" id="save-btn" onclick="saveRecord()">💾 保存する</button>
+  <button class="btn-save" style="background:#8a8a80;font-size:0.9rem;padding:12px;margin-top:10px;" onclick="saveNoHarvest()">🚫 この日は収穫なしとして記録</button>
   <div class="save-msg" id="save-msg">✅ 保存しました！</div>
   <div class="sync-status" id="sync-status"></div>
 </div>
@@ -317,6 +318,13 @@ function renderList(){
     : (a.date.localeCompare(b.date)||a.id-b.id));
   el.innerHTML=sorted.map(r=>{
     const[y,m,d]=r.date.split('-');
+    if(r.noHarvest){
+      return`<div class="list-item" style="background:#f5f5ef;">
+        <div class="list-date" style="color:#888;">${y}年${+m}月${+d}日　🚫 収穫なし
+          <span style="float:right;color:#ccc;cursor:pointer" onclick="delRec(${r.id})">✕</span></div>
+        ${r.note?`<div class="list-detail" style="color:${r.noteColor||'#888'};${r.noteColor?'font-weight:600;':''}">📝${r.note}</div>`:''}
+      </div>`;
+    }
     let chips='';
     if(r.field)chips+=`<span class="chip field">📍${r.field}</span>`;
     return`<div class="list-item">
@@ -329,6 +337,25 @@ function renderList(){
       ${r.note?`<div class="list-detail" style="color:${r.noteColor||'#888'};${r.noteColor?'font-weight:600;':''}">📝${r.note}</div>`:''}
     </div>`;
   }).join('');
+}
+
+// 収穫なしの日の記録（品種・数量なしで保存できる）
+function saveNoHarvest(){
+  const date=document.getElementById('rec-date').value;
+  if(!date){alert('日付を選んでください');return;}
+  if(records.some(r=>r.noHarvest&&r.date===date)){alert('この日はすでに「収穫なし」を記録しています');return;}
+  const dup=records.find(r=>!r.noHarvest&&r.date===date);
+  if(dup && !confirm('この日にはすでに収穫の記録があります。\n「収穫なし」も追加しますか？')) return;
+  const rec={id:Date.now(),date,noHarvest:true,variety:'',field:'',count:0,note:document.getElementById('note').value.trim(),noteColor:selNoteColor};
+  records.push(rec);
+  localStorage.setItem(STORAGE_KEY,JSON.stringify(records));
+  syncOne(rec);
+  const m=document.getElementById('save-msg');
+  m.textContent='✅ 収穫なしを記録しました';
+  m.classList.add('show');
+  setTimeout(()=>{m.classList.remove('show');m.textContent='✅ 保存しました！';},2500);
+  document.getElementById('note').value='';
+  selNoteColor=''; renderNoteColors(); document.getElementById('note').style.color='';
 }
 
 function delRec(id){
