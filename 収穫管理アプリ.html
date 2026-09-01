@@ -97,15 +97,24 @@ input[type=number],input[type=text]{width:100%;padding:9px 10px;border:1.5px sol
   <div class="card">
     <div class="card-title">🍐 品種</div>
     <div class="btn-group" id="variety-btns"></div>
+    <div style="margin-top:9px;text-align:right;"><span onclick="toggleMgr('variety')" style="font-size:0.78rem;color:var(--blue);cursor:pointer;">⚙ 品種の追加・編集</span></div>
+    <div id="variety-mgr" style="display:none;margin-top:8px;border-top:1px solid var(--border);padding-top:10px;"></div>
   </div>
 
   <div class="card">
     <div class="card-title">📍 園地</div>
     <div class="btn-group" id="field-btns"></div>
+    <div style="margin-top:9px;text-align:right;"><span onclick="toggleMgr('field')" style="font-size:0.78rem;color:var(--blue);cursor:pointer;">⚙ 園地の追加・編集</span></div>
+    <div id="field-mgr" style="display:none;margin-top:8px;border-top:1px solid var(--border);padding-top:10px;"></div>
   </div>
 
   <div class="card">
-    <div class="card-title">📦 収穫コンテナ数</div>
+    <div class="card-title">📦 収穫量</div>
+    <div class="btn-group" id="source-btns" style="margin-bottom:8px;"></div>
+    <div id="supplier-wrap" style="display:none;margin-bottom:8px;">
+      <input type="text" id="supplier" placeholder="仕入先（例：○○果樹園）">
+    </div>
+    <div class="btn-group" id="unit-btns" style="margin-bottom:10px;"></div>
     <div class="count-row">
       <button class="count-btn" onclick="addCount(-1)">－</button>
       <input type="number" id="count" class="count-input" placeholder="0" inputmode="numeric" oninput="updateCum()">
@@ -115,6 +124,7 @@ input[type=number],input[type=text]{width:100%;padding:9px 10px;border:1.5px sol
       <button class="quick-btn" onclick="addCount(1)">+1</button>
       <button class="quick-btn" onclick="addCount(5)">+5</button>
       <button class="quick-btn" onclick="addCount(10)">+10</button>
+      <button class="quick-btn" onclick="addCount(100)">+100</button>
     </div>
     <div class="cum-display">
       <div class="label">この品種の累計（今年度）</div>
@@ -180,9 +190,131 @@ let records=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');
 const GAS_URL='';
 // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-const VARIETIES=['愛甘水','甘ひびき','あきあかり','あきづき','白パラあきづき','豊水','白パラ豊水','南水','甘太','かおり','秋麗','新高','ヤーリー','その他'];
-const FIELDS=['長洲園','新図園畑','新図園山','自宅園'];
+const DEFAULT_VARIETIES=['愛甘水','甘ひびき','あきあかり','あきづき','白パラあきづき','豊水','白パラ豊水','南水','甘太','かおり','秋麗','新高','ヤーリー','その他'];
+const DEFAULT_FIELDS=['長洲園','新図園畑','新図園山','自宅園'];
+const VLIST_KEY='kajiwara_harvest_varieties_v1', FLIST_KEY='kajiwara_harvest_fields_v1';
+let varieties=JSON.parse(localStorage.getItem(VLIST_KEY)||'null')||DEFAULT_VARIETIES.slice();
+let fields=JSON.parse(localStorage.getItem(FLIST_KEY)||'null')||DEFAULT_FIELDS.slice();
 let selVariety='', selField='', seg='variety';
+
+// ===== 単位（コンテナ・箱・玉）と区分（自園収穫／仕入れ） =====
+const UNITS=['コンテナ','箱','玉'];
+let selUnit='コンテナ';
+let selSource='own';   // own=自園収穫 / purchase=仕入れ
+function unitOf(r){ return r.unit||'コンテナ'; }
+function sourceOf(r){ return r.source||'own'; }
+// 集計用ラベル（単位＋仕入れ区分）：単位や区分が違うものは混ぜずに集計
+function aggLabel(r){ return unitOf(r)+(sourceOf(r)==='purchase'?'(仕入)':''); }
+const ALL_LABELS=['コンテナ','箱','玉','コンテナ(仕入)','箱(仕入)','玉(仕入)'];
+function joinSums(sums){ return ALL_LABELS.filter(l=>sums[l]).map(l=>`${sums[l].toLocaleString()}${l}`).join('・'); }
+function renderUnitBtns(){
+  const c=document.getElementById('unit-btns'); if(!c)return;
+  c.innerHTML='';
+  UNITS.forEach(u=>{
+    const b=document.createElement('button');
+    b.className='opt'+(u===selUnit?' selected':'');
+    b.textContent=u;
+    b.onclick=()=>{ selUnit=u; renderUnitBtns(); updateCum(); };
+    c.appendChild(b);
+  });
+}
+function renderSourceBtns(){
+  const c=document.getElementById('source-btns'); if(!c)return;
+  c.innerHTML='';
+  [['own','🍐 自園収穫'],['purchase','🚚 仕入れ']].forEach(([k,label])=>{
+    const b=document.createElement('button');
+    b.className='opt'+(k===selSource?' selected':'');
+    b.textContent=label;
+    b.onclick=()=>{ selSource=k; renderSourceBtns(); const w=document.getElementById('supplier-wrap'); if(w)w.style.display=(k==='purchase')?'block':'none'; updateCum(); };
+    c.appendChild(b);
+  });
+}
+
+// ===== 品種・園地の追加・編集 =====
+function listOf(kind){ return kind==='variety'?varieties:fields; }
+function saveLists(){ localStorage.setItem(VLIST_KEY,JSON.stringify(varieties)); localStorage.setItem(FLIST_KEY,JSON.stringify(fields)); }
+function toggleMgr(kind){
+  const el=document.getElementById(kind+'-mgr'); if(!el)return;
+  const show=(el.style.display==='none'||!el.style.display);
+  el.style.display=show?'block':'none';
+  if(show) renderMgr(kind);
+}
+function renderMgr(kind){
+  const el=document.getElementById(kind+'-mgr'); if(!el)return;
+  const arr=listOf(kind);
+  const bs='width:32px;height:32px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;font-size:0.8rem;padding:0;';
+  el.innerHTML=arr.map((v,i)=>`<div style="display:flex;align-items:center;gap:5px;padding:4px 0;border-bottom:1px solid #f0f0f0;">
+    <span style="flex:1;font-size:0.85rem;">${v}</span>
+    <button type="button" style="${bs}" onclick="renameItem('${kind}',${i})">✏️</button>
+    <button type="button" style="${bs}${i===0?'opacity:0.3;':''}" ${i===0?'disabled':''} onclick="moveItem('${kind}',${i},-1)">▲</button>
+    <button type="button" style="${bs}${i===arr.length-1?'opacity:0.3;':''}" ${i===arr.length-1?'disabled':''} onclick="moveItem('${kind}',${i},1)">▼</button>
+    <button type="button" style="${bs}color:#c0392b;" onclick="delItem2('${kind}',${i})">✕</button>
+  </div>`).join('')
+  +`<div style="display:flex;gap:6px;margin-top:8px;">
+     <input type="text" id="new-${kind}" placeholder="${kind==='variety'?'品種を追加':'園地を追加'}" style="flex:1;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:0.85rem;font-family:inherit;">
+     <button type="button" class="btn-today" onclick="addItem2('${kind}')">＋追加</button></div>`;
+}
+function addItem2(kind){
+  const el=document.getElementById('new-'+kind); const n=(el.value||'').trim(); if(!n)return;
+  const arr=listOf(kind);
+  if(arr.includes(n)){alert('もうあります');return;}
+  const i=arr.indexOf('その他');
+  if(i>=0) arr.splice(i,0,n); else arr.push(n);
+  el.value='';
+  saveLists(); renderNameBtns(); renderMgr(kind);
+}
+function moveItem(kind,i,d){
+  const arr=listOf(kind); const j=i+d; if(j<0||j>=arr.length)return;
+  const t=arr[i];arr[i]=arr[j];arr[j]=t;
+  saveLists(); renderNameBtns(); renderMgr(kind);
+}
+function renameItem(kind,i){
+  const arr=listOf(kind); const old=arr[i];
+  const nw=prompt((kind==='variety'?'品種名':'園地名')+'を変更',old);
+  if(nw===null)return; const v=nw.trim(); if(!v||v===old)return;
+  if(arr.includes(v)){alert('同名があります');return;}
+  arr[i]=v;
+  // 過去の記録の名前も一括で変更
+  const key=kind==='variety'?'variety':'field';
+  records.forEach(r=>{ if(r[key]===old) r[key]=v; });
+  if(kind==='variety'&&selVariety===old)selVariety=v;
+  if(kind==='field'&&selField===old)selField=v;
+  saveAllLocal(); saveLists(); renderNameBtns(); renderMgr(kind);
+}
+function delItem2(kind,i){
+  const arr=listOf(kind); const v=arr[i];
+  const key=kind==='variety'?'variety':'field';
+  const cnt=records.filter(r=>r[key]===v).length;
+  if(!confirm(`「${v}」をボタンから削除しますか？`+(cnt?`\n（${cnt}件の記録はそのまま残り、集計にも表示されます）`:'')))return;
+  arr.splice(i,1);
+  if(kind==='variety'&&selVariety===v)selVariety='';
+  if(kind==='field'&&selField===v)selField='';
+  saveLists(); renderNameBtns(); renderMgr(kind);
+}
+// 品種・園地ボタンと絞り込みメニューを再構築（選択状態は維持）
+function renderNameBtns(){
+  const vb=document.getElementById('variety-btns');
+  if(vb){ vb.innerHTML='';
+    varieties.forEach(v=>{
+      const b=document.createElement('button');b.className='opt'+(v===selVariety?' selected':'');b.textContent=v;
+      b.onclick=()=>{document.querySelectorAll('#variety-btns .opt').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');selVariety=v;updateCum();};
+      vb.appendChild(b);
+    });
+  }
+  const fb=document.getElementById('field-btns');
+  if(fb){ fb.innerHTML='';
+    fields.forEach(f=>{
+      const b=document.createElement('button');b.className='opt opt-field'+(f===selField?' selected':'');b.textContent=f;
+      b.onclick=()=>{document.querySelectorAll('#field-btns .opt').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');selField=f;};
+      fb.appendChild(b);
+    });
+  }
+  const lv=document.getElementById('list-variety');
+  if(lv){ const cur=lv.value;
+    lv.innerHTML='<option value="">🍐 すべての品種</option>'+varieties.map(v=>`<option value="${v}">${v}</option>`).join('');
+    lv.value=cur;
+  }
+}
 let editingId=null;
 // 履歴の並び順（desc=新しい順 / asc=古い順）
 let listOrder='desc';
@@ -209,23 +341,12 @@ function renderNoteColors(){
 }
 
 function init(){
-  const vb=document.getElementById('variety-btns');
-  VARIETIES.forEach(v=>{
-    const b=document.createElement('button');b.className='opt';b.textContent=v;
-    b.onclick=()=>{document.querySelectorAll('#variety-btns .opt').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');selVariety=v;updateCum();};
-    vb.appendChild(b);
-  });
-  const fb=document.getElementById('field-btns');
-  FIELDS.forEach(f=>{
-    const b=document.createElement('button');b.className='opt opt-field';b.textContent=f;
-    b.onclick=()=>{document.querySelectorAll('#field-btns .opt').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');selField=f;};
-    fb.appendChild(b);
-  });
+  renderNameBtns();
+  renderUnitBtns();
+  renderSourceBtns();
   setToday();
   document.getElementById('summary-year').value=new Date().getFullYear();
   renderNoteColors();
-  const lv=document.getElementById('list-variety');
-  if(lv) lv.innerHTML='<option value="">🍐 すべての品種</option>'+VARIETIES.map(v=>`<option value="${v}">${v}</option>`).join('');
 }
 
 function setToday(){document.getElementById('rec-date').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);}
@@ -252,9 +373,9 @@ function updateCum(){
   if(!selVariety){el.textContent='品種を選択';return;}
   const yr=currentYear();
   const now=parseInt(document.getElementById('count').value)||0;
-  // 編集中の記録は二重計上しないよう除外
-  const past=records.filter(r=>r.variety===selVariety&&new Date(r.date).getFullYear()===yr&&r.id!==editingId).reduce((s,r)=>s+(r.count||0),0);
-  el.textContent=(past+now).toLocaleString()+' コンテナ';
+  // 編集中の記録は二重計上しないよう除外（同じ単位・同じ区分の記録だけを累計）
+  const past=records.filter(r=>r.variety===selVariety&&unitOf(r)===selUnit&&sourceOf(r)===selSource&&new Date(r.date).getFullYear()===yr&&r.id!==editingId).reduce((s,r)=>s+(r.count||0),0);
+  el.textContent=(past+now).toLocaleString()+' '+selUnit+(selSource==='purchase'?'（仕入れ）':'');
 }
 
 function saveRecord(){
@@ -263,7 +384,7 @@ function saveRecord(){
   if(!date){alert('日付を選んでください');return;}
   if(!selVariety){alert('品種を選んでください');return;}
   if(count<=0){alert('コンテナ数を入力してください');return;}
-  const rec={id:editingId||Date.now(),date,variety:selVariety,field:selField,count,note:document.getElementById('note').value.trim(),noteColor:selNoteColor};
+  const rec={id:editingId||Date.now(),date,variety:selVariety,field:selField,count,unit:selUnit,source:selSource,supplier:(selSource==='purchase'?document.getElementById('supplier').value.trim():''),note:document.getElementById('note').value.trim(),noteColor:selNoteColor};
   if(editingId){
     records=records.map(r=>r.id===editingId?rec:r);
     editingId=null;
@@ -278,6 +399,9 @@ function saveRecord(){
   document.getElementById('count').value='';
   document.getElementById('note').value='';
   selNoteColor=''; renderNoteColors(); document.getElementById('note').style.color='';
+  selSource='own'; renderSourceBtns();
+  document.getElementById('supplier').value='';
+  document.getElementById('supplier-wrap').style.display='none';
   updateCum();
 }
 
@@ -306,10 +430,10 @@ function setSync(id,msg){const el=document.getElementById(id);if(el)el.textConte
 function renderList(){
   const el=document.getElementById('list-content');
   if(records.length===0){el.innerHTML='<div class="empty">📭 まだ記録がありません</div>';return;}
-  // その日時点の累計（品種×年ごと）を日付順に積み上げて事前計算（全記録が対象）
+  // その日時点の累計（品種×年×単位×区分ごと）を日付順に積み上げて事前計算（全記録が対象）
   const asc=[...records].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
   const cum={}, run={};
-  asc.forEach(r=>{ const key=(r.variety||'')+'|'+new Date(r.date).getFullYear(); run[key]=(run[key]||0)+(r.count||0); cum[r.id]=run[key]; });
+  asc.forEach(r=>{ if(r.noHarvest)return; const key=(r.variety||'')+'|'+new Date(r.date).getFullYear()+'|'+aggLabel(r); run[key]=(run[key]||0)+(r.count||0); cum[r.id]=run[key]; });
   // 品種で絞り込み
   const fv=document.getElementById('list-variety')?document.getElementById('list-variety').value:'';
   const base=fv?records.filter(r=>r.variety===fv):records;
@@ -328,8 +452,10 @@ function renderList(){
     }
     let chips='';
     if(r.field)chips+=`<span class="chip field">📍${r.field}</span>`;
+    if(sourceOf(r)==='purchase')chips+=`<span class="chip" style="background:#fff3e0;color:#c75b00;">🚚仕入れ${r.supplier?'：'+r.supplier:''}</span>`;
+    const isP=sourceOf(r)==='purchase';
     return`<div class="list-item">
-      <div class="list-date">${y}年${+m}月${+d}日　${r.variety}　<span style="color:#1565c0">${r.count.toLocaleString()}コンテナ</span><span style="color:#888;font-size:0.76rem;font-weight:400;">（累計 ${(cum[r.id]||0).toLocaleString()}）</span>
+      <div class="list-date">${y}年${+m}月${+d}日　${r.variety}　<span style="color:${isP?'#c75b00':'#1565c0'}">${r.count.toLocaleString()}${unitOf(r)}</span><span style="color:#888;font-size:0.76rem;font-weight:400;">（${isP?'仕入累計':'累計'} ${(cum[r.id]||0).toLocaleString()}${unitOf(r)}）</span>
         <span style="float:right;display:flex;gap:10px;align-items:center;">
           <span style="color:#1565c0;cursor:pointer;font-size:0.78rem;" onclick="editRec(${r.id})">✏️編集</span>
           <span style="color:#ccc;cursor:pointer" onclick="delRec(${r.id})">✕</span>
@@ -385,6 +511,10 @@ function editRec(id){
   document.getElementById('note').value=rec.note||'';
   selNoteColor=rec.noteColor||''; renderNoteColors();
   document.getElementById('note').style.color=selNoteColor||'';
+  selUnit=unitOf(rec); renderUnitBtns();
+  selSource=sourceOf(rec); renderSourceBtns();
+  document.getElementById('supplier').value=rec.supplier||'';
+  document.getElementById('supplier-wrap').style.display=(selSource==='purchase')?'block':'none';
   updateCum();
   // 保存ボタンを「更新」表示に
   const btn=document.getElementById('save-btn');
@@ -412,44 +542,50 @@ function renderSummary(){
   if(seg==='day'){
     const byDate={};
     filtered.forEach(r=>{
-      if(!byDate[r.date])byDate[r.date]={total:0,vars:{},noHarvest:false};
+      if(!byDate[r.date])byDate[r.date]={sums:{},vars:{},noHarvest:false};
       if(r.noHarvest){byDate[r.date].noHarvest=true;return;}
-      byDate[r.date].total+=r.count||0;
-      if(r.variety)byDate[r.date].vars[r.variety]=(byDate[r.date].vars[r.variety]||0)+(r.count||0);
+      const l=aggLabel(r);
+      byDate[r.date].sums[l]=(byDate[r.date].sums[l]||0)+(r.count||0);
+      if(r.variety){ const vk=r.variety+(unitOf(r)!=='コンテナ'?unitOf(r):'')+(sourceOf(r)==='purchase'?'(仕入)':''); byDate[r.date].vars[vk]=(byDate[r.date].vars[vk]||0)+(r.count||0); }
     });
     const dates=Object.keys(byDate).sort().reverse();  // 新しい日が上
     const wd=['日','月','火','水','木','金','土'];
-    let total=0;
+    const totalSums={}; let harvestDays=0;
     let html=dates.map(ds=>{
-      const o=byDate[ds]; total+=o.total;
+      const o=byDate[ds];
+      const hasCount=Object.keys(o.sums).length>0;
+      if(hasCount){ harvestDays++; Object.keys(o.sums).forEach(l=>totalSums[l]=(totalSums[l]||0)+o.sums[l]); }
       const[y,m,d]=ds.split('-');
       const day=wd[new Date(ds+'T00:00:00').getDay()];
-      if(o.total===0&&o.noHarvest){
+      if(!hasCount&&o.noHarvest){
         return`<div class="summary-row"><span class="name" style="color:#999;">${+m}/${+d}(${day})</span><span style="color:#999;font-size:0.82rem;">🚫 収穫なし</span></div>`;
       }
       const detail=Object.keys(o.vars).map(v=>`${v}${o.vars[v]}`).join('・');
       return`<div class="summary-row">
         <div><span class="name">${+m}/${+d}(${day})</span>${detail?`<div style="font-size:0.72rem;color:#888;margin-top:2px;">${detail}</div>`:''}</div>
-        <span class="v">${o.total.toLocaleString()}コンテナ</span></div>`;
+        <span class="v" style="font-size:0.85rem;text-align:right;">${joinSums(o.sums)}</span></div>`;
     }).join('');
-    html+=`<div class="summary-row total"><span class="name">合計（${dates.filter(d=>byDate[d].total>0).length}日）</span><span class="v" style="font-size:1.1rem">${total.toLocaleString()}コンテナ</span></div>`;
+    html+=`<div class="summary-row total"><span class="name">合計（${harvestDays}日）</span><span class="v" style="font-size:0.95rem;text-align:right;">${joinSums(totalSums)||'0'}</span></div>`;
     el.innerHTML=html;
     return;
   }
-  const keys=seg==='variety'?VARIETIES:FIELDS;
   const keyName=seg==='variety'?'variety':'field';
-  let total=0;
-  let html=keys.map(k=>{
-    const sum=filtered.filter(r=>r[keyName]===k).reduce((s,r)=>s+(r.count||0),0);
-    total+=sum;
-    return sum>0?`<div class="summary-row"><span class="name">${k||'(未設定)'}</span><span class="v">${sum.toLocaleString()}コンテナ</span></div>`:'';
-  }).join('');
+  const baseKeys=seg==='variety'?varieties:fields;
+  // 削除済み・リスト外の名前も記録にあれば集計に含める
+  const extras=[...new Set(filtered.map(r=>r[keyName]).filter(v=>v&&!baseKeys.includes(v)))];
+  const keys=[...baseKeys,...extras];
+  const totalSums={};
+  const rowFor=(label,recs)=>{
+    const sums={};
+    recs.forEach(r=>{ if(r.noHarvest)return; const l=aggLabel(r); sums[l]=(sums[l]||0)+(r.count||0); });
+    if(!Object.keys(sums).length) return '';
+    Object.keys(sums).forEach(l=>totalSums[l]=(totalSums[l]||0)+sums[l]);
+    return `<div class="summary-row"><span class="name">${label}</span><span class="v" style="font-size:0.85rem;text-align:right;">${joinSums(sums)}</span></div>`;
+  };
+  let html=keys.map(k=>rowFor(k||'(未設定)',filtered.filter(r=>r[keyName]===k))).join('');
   // 未設定（園地未選択）分
-  if(seg==='field'){
-    const noField=filtered.filter(r=>!r.field).reduce((s,r)=>s+(r.count||0),0);
-    if(noField>0){html+=`<div class="summary-row"><span class="name">(園地未設定)</span><span class="v">${noField.toLocaleString()}コンテナ</span></div>`;total+=0;}
-  }
-  html+=`<div class="summary-row total"><span class="name">合計</span><span class="v" style="font-size:1.1rem">${total.toLocaleString()}コンテナ</span></div>`;
+  if(seg==='field') html+=rowFor('(園地未設定)',filtered.filter(r=>!r.field&&!r.noHarvest));
+  html+=`<div class="summary-row total"><span class="name">合計</span><span class="v" style="font-size:0.95rem;text-align:right;">${joinSums(totalSums)||'0'}</span></div>`;
   el.innerHTML=html;
 }
 
@@ -463,22 +599,26 @@ document.addEventListener('DOMContentLoaded',()=>{
 // ===== Firebase 家族共有 同期 =====
 const SYNC={ id:Math.random().toString(36).slice(2), applying:false, ready:false, cloudInit:false };
 let dataRef=null, lastJSON=null, syncTimer=null;
-function snapshotJSON(){ return JSON.stringify({ records }); }
+function snapshotJSON(){ return JSON.stringify({ records, varieties, fields }); }
 function setSyncDot(t,c){ const el=document.getElementById('sync-dot'); if(el){ el.textContent=t; el.style.background=c; } }
 function saveAllLocal(){
   localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  saveLists();
 }
 function reRenderAll(){ ['renderList','renderSummary','renderStock','renderNameBtns','renderSelectedFerts','renderFertSuggest','renderUsage'].forEach(function(fn){ try{ if(typeof window[fn]==='function') window[fn](); }catch(e){} }); }
 function pushIfChanged(){
   if(!SYNC.ready||SYNC.applying||!dataRef||!SYNC.cloudInit)return;
   const cur=snapshotJSON(); if(cur===lastJSON)return; lastJSON=cur;
   setSyncDot('保存中…','#e09020');
-  dataRef.set({ records, writer:SYNC.id, updatedAt:Date.now() }).then(()=>setSyncDot('同期済 ✓','#3a8a2a')).catch(e=>{ setSyncDot('保存失敗','#c0392b'); console.error(e); lastJSON=null; });
+  dataRef.set({ records, varieties, fields, writer:SYNC.id, updatedAt:Date.now() }).then(()=>setSyncDot('同期済 ✓','#3a8a2a')).catch(e=>{ setSyncDot('保存失敗','#c0392b'); console.error(e); lastJSON=null; });
 }
 function applyRemote(d){
   SYNC.applying=true;
   records=Array.isArray(d.records)?d.records:[];
+  if(Array.isArray(d.varieties)&&d.varieties.length) varieties=d.varieties;
+  if(Array.isArray(d.fields)&&d.fields.length) fields=d.fields;
   saveAllLocal();
+  renderNameBtns();
   reRenderAll();
   lastJSON=snapshotJSON();
   SYNC.applying=false;
@@ -487,7 +627,7 @@ function forceUploadLocal(){
   if(!dataRef){ alert('まだ接続中です。数秒待って再度お試しください'); return; }
   if(!confirm('この端末のデータを「基準」としてクラウドに上書きします（クラウド上の他のデータは置き換わります）。よろしいですか？')) return;
   SYNC.ready=true; SYNC.cloudInit=true; lastJSON=null;
-  dataRef.set({ records, writer:SYNC.id, updatedAt:Date.now() }).then(()=>{ lastJSON=snapshotJSON(); setSyncDot('同期済 ✓','#3a8a2a'); alert('✅ この端末のデータをクラウドに反映しました。以降は全端末で自動共有されます。'); }).catch(e=>{ alert('送信に失敗しました'); console.error(e); });
+  dataRef.set({ records, varieties, fields, writer:SYNC.id, updatedAt:Date.now() }).then(()=>{ lastJSON=snapshotJSON(); setSyncDot('同期済 ✓','#3a8a2a'); alert('✅ この端末のデータをクラウドに反映しました。以降は全端末で自動共有されます。'); }).catch(e=>{ alert('送信に失敗しました'); console.error(e); });
 }
 function initFirebase(){
   if(typeof firebase==='undefined'){ setSyncDot('SDK失敗','#c0392b'); return; }
