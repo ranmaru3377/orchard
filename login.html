@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>梶原果樹園 ログイン</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAlRsl5eY2sI2kCrliwSK3H36cx8oWYKHA",
+  authDomain: "kajiwara-orchard.firebaseapp.com",
+  databaseURL: "https://kajiwara-orchard-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "kajiwara-orchard",
+  storageBucket: "kajiwara-orchard.firebasestorage.app",
+  messagingSenderId: "1029372905399",
+  appId: "1:1029372905399:web:e8bc3efe1c2fdac4688a32"
+};
+</script>
+<style>
+:root{--green:#2d5016;--green-mid:#5a8a3a;--green-pale:#eaf3e0;--border:#d5d5c8;--text:#333;--text-light:#888;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{
+  font-family:'Hiragino Sans','Noto Sans JP',sans-serif;
+  background:#f4f3ec;color:var(--text);
+  min-height:100vh;min-height:100dvh;
+  display:flex;align-items:center;justify-content:center;
+  padding:20px 16px;
+}
+.card{
+  width:100%;max-width:380px;background:#fff;border-radius:16px;
+  box-shadow:0 4px 20px rgba(0,0,0,0.1);overflow:hidden;
+}
+.card-head{background:var(--green);color:#fff;padding:26px 22px 22px;text-align:center;}
+.card-head .icon{font-size:2.4rem;line-height:1;}
+.card-head h1{font-size:1.15rem;font-weight:700;margin-top:10px;letter-spacing:0.03em;}
+.card-head p{font-size:0.76rem;opacity:0.85;margin-top:6px;}
+.card-body{padding:22px;}
+label{display:block;font-size:0.8rem;font-weight:700;color:var(--green);margin-bottom:6px;}
+input{
+  width:100%;padding:13px 14px;font-size:16px;  /* 16px未満だとiPhoneで拡大されます */
+  border:1.5px solid var(--border);border-radius:9px;background:#fff;color:var(--text);
+  -webkit-appearance:none;appearance:none;
+}
+input:focus{outline:none;border-color:var(--green-mid);}
+.field{margin-bottom:16px;}
+button.primary{
+  width:100%;padding:14px;border:none;border-radius:9px;
+  background:var(--green);color:#fff;font-size:1rem;font-weight:700;
+  cursor:pointer;-webkit-appearance:none;
+}
+button.primary:disabled{opacity:0.55;cursor:default;}
+.msg{
+  margin-top:14px;padding:11px 13px;border-radius:8px;
+  font-size:0.82rem;line-height:1.6;display:none;
+}
+.msg.error{display:block;background:#fdecea;color:#9c2b20;border:1px solid #f5c6c0;}
+.msg.info{display:block;background:var(--green-pale);color:var(--green);border:1px solid #c6ddb4;}
+.note{
+  margin-top:18px;padding-top:16px;border-top:1px solid #eee;
+  font-size:0.74rem;color:var(--text-light);line-height:1.7;
+}
+.checking{text-align:center;padding:40px 20px;color:var(--text-light);font-size:0.85rem;}
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="card-head">
+    <div class="icon">🍐</div>
+    <h1>梶原果樹園 管理システム</h1>
+    <p>ご利用にはログインが必要です</p>
+  </div>
+
+  <div class="card-body">
+    <div id="checking" class="checking">確認中…</div>
+
+    <form id="form" style="display:none;" autocomplete="on">
+      <div class="field">
+        <label for="email">メールアドレス</label>
+        <input type="email" id="email" name="email" autocomplete="username"
+               inputmode="email" autocapitalize="none" autocorrect="off" required>
+      </div>
+      <div class="field">
+        <label for="password">パスワード</label>
+        <input type="password" id="password" name="password"
+               autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="primary" id="submit">ログイン</button>
+      <div id="msg" class="msg"></div>
+      <div class="note">
+        一度ログインすれば、この端末では次回から入力は不要です。<br>
+        パスワードが分からない場合は、管理している人にお尋ねください。
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var FLAG = 'kajiwara_signed_in';
+
+  firebase.initializeApp(FIREBASE_CONFIG);
+  var auth = firebase.auth();
+  try { auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch(e){}
+
+  /* 戻り先を決める。外部サイトへ飛ばされないよう、
+     同じフォルダ内の .html ファイル名だけを受け付ける */
+  function safeNext(){
+    /* URLSearchParams が一度デコード済みなので、ここでは重ねてデコードしない */
+    var raw = new URLSearchParams(location.search).get('next') || 'menu.html';
+    if (raw.indexOf('//') !== -1 || raw.indexOf(':') !== -1 ||
+        raw.indexOf('\\') !== -1 || raw.charAt(0) === '/') return 'menu.html';
+    if (raw.indexOf('login.html') === 0) return 'menu.html';
+    if (!/^[^?#]+\.html(\?[^#]*)?$/.test(raw)) return 'menu.html';
+    return raw;
+  }
+  var NEXT = safeNext();
+
+  var checking = document.getElementById('checking');
+  var form     = document.getElementById('form');
+  var msg      = document.getElementById('msg');
+  var submit   = document.getElementById('submit');
+
+  function show(text, kind){
+    msg.textContent = text;
+    msg.className = 'msg ' + kind;
+  }
+
+  /* すでにログイン済みならそのまま通す */
+  auth.onAuthStateChanged(function(user){
+    if (user) {
+      try { localStorage.setItem(FLAG, '1'); } catch(e){}
+      location.replace(NEXT);
+    } else {
+      try { localStorage.removeItem(FLAG); } catch(e){}
+      checking.style.display = 'none';
+      form.style.display = 'block';
+      document.getElementById('email').focus();
+    }
+  });
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    var email = document.getElementById('email').value.trim();
+    var pass  = document.getElementById('password').value;
+    if (!email || !pass) return;
+
+    submit.disabled = true;
+    submit.textContent = 'ログイン中…';
+    show('', '');
+
+    auth.signInWithEmailAndPassword(email, pass)
+      .then(function(){
+        try { localStorage.setItem(FLAG, '1'); } catch(e){}
+        show('ログインしました。画面を切り替えています…', 'info');
+        location.replace(NEXT);
+      })
+      .catch(function(err){
+        submit.disabled = false;
+        submit.textContent = 'ログイン';
+        show(messageFor(err), 'error');
+        console.error(err);
+      });
+  });
+
+  function messageFor(err){
+    switch (err && err.code) {
+      case 'auth/invalid-email':
+        return 'メールアドレスの形式が正しくありません。';
+      case 'auth/user-disabled':
+        return 'このアカウントは停止されています。管理している人にお尋ねください。';
+      case 'auth/user-not-found':
+      case 'auth/wrong-password':
+      case 'auth/invalid-credential':
+      case 'auth/invalid-login-credentials':
+        return 'メールアドレスかパスワードが違います。入力をご確認ください。';
+      case 'auth/too-many-requests':
+        return '間違いが続いたため、一時的にロックされています。しばらく待ってからお試しください。';
+      case 'auth/network-request-failed':
+        return 'ネットワークにつながりません。電波状況をご確認ください。';
+      case 'auth/operation-not-allowed':
+      case 'auth/configuration-not-found':
+        return 'ログイン機能がまだ有効になっていません。Firebaseコンソールで「Authentication」→「メール / パスワード」を有効にしてください。';
+      default:
+        return 'ログインできませんでした。' + ((err && err.code) ? '（' + err.code + '）' : '');
+    }
+  }
+})();
+</script>
+
+</body>
+</html>
