@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<script>
+/* 自動更新チェック：最新版があれば自動で読み込み直す */
+(function(){try{var rv=new URLSearchParams(location.search).get('v');fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var sv=d&&(d.v||d.version);if(sv&&rv!==sv){location.replace(location.pathname+'?v='+encodeURIComponent(sv));}}).catch(function(){});}catch(e){}})();
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>梶原果樹園 果実袋 在庫管理</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAlRsl5eY2sI2kCrliwSK3H36cx8oWYKHA",
+  authDomain: "kajiwara-orchard.firebaseapp.com",
+  databaseURL: "https://kajiwara-orchard-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "kajiwara-orchard",
+  storageBucket: "kajiwara-orchard.firebasestorage.app",
+  messagingSenderId: "1029372905399",
+  appId: "1:1029372905399:web:e8bc3efe1c2fdac4688a32"
+};
+const FIREBASE_PATH = "kajiwara_bags";
+</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="auth-gate.js"></script>
+<style>
+:root{--green:#2d5016;--green-mid:#5a8a3a;--green-pale:#eaf3e0;--border:#d5d5c8;--text:#333;--text-light:#767676;--blue:#1565c0;--red:#a02a1c;}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;background:#f4f3ec;color:var(--text);padding-bottom:60px;}
+header{background:var(--green);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;}
+header h1{font-size:1.05rem;}
+header .sub{font-size:0.72rem;opacity:0.85;margin-top:2px;}
+#sync-dot{font-size:0.7rem;padding:4px 10px;border-radius:14px;background:#888;color:#fff;font-weight:700;white-space:nowrap;margin-left:auto;}
+main{padding:12px;max-width:1080px;margin:0 auto;}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:0.82rem;}
+.btn{padding:8px 12px;border:1.5px solid var(--green-mid);background:#fff;color:var(--green);border-radius:8px;font-size:0.82rem;cursor:pointer;font-family:inherit;}
+.btn.small{padding:4px 8px;font-size:0.74rem;}
+input{font-family:inherit;border:1px solid var(--border);border-radius:6px;padding:6px;font-size:16px;background:#fff;}
+#year{width:84px;}
+.total{background:#f0f7ea;border:1px solid #bcd9a8;border-radius:12px;padding:12px;margin-bottom:10px;text-align:center;}
+#sum-title{font-size:0.82rem;font-weight:700;color:var(--green);}
+#sum{font-size:1.7rem;font-weight:700;color:var(--green);margin:2px 0;}
+.note{font-size:0.74rem;color:var(--text-light);line-height:1.7;}
+#warn:not(:empty){background:#fdecea;border:1px solid #e0a0a0;color:var(--red);border-radius:10px;padding:10px;margin-bottom:10px;font-size:0.8rem;line-height:1.7;}
+.item{background:#fff;border:1px solid var(--border);border-radius:12px;padding:11px 12px;margin-top:10px;}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;}
+.nm{font-weight:700;color:var(--green);overflow-wrap:anywhere;}
+.amt{font-weight:700;white-space:nowrap;}
+.f{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(0,1.7fr);gap:8px;align-items:end;}
+.f>div{min-width:0;}
+.f label,.f .lb{display:block;font-size:0.72rem;color:var(--text-light);margin-bottom:3px;}
+.f input{width:100%;text-align:right;}
+.f .val{font-weight:700;text-align:right;padding:7px 6px;background:#f7f7f2;border-radius:6px;}
+.f .neg{color:var(--red);}
+.price{display:flex;align-items:center;gap:4px;font-size:0.76rem;white-space:nowrap;}
+.real input{border:1.5px solid var(--green-mid);}
+.msg{font-size:0.76rem;margin-top:8px;line-height:1.8;color:var(--text-light);}
+.msg b{color:var(--red);}
+.empty{text-align:center;color:var(--text-light);padding:28px;font-size:0.9rem;line-height:1.9;}
+@media(max-width:700px){.f{grid-template-columns:repeat(3,minmax(0,1fr));}.f .pr{grid-column:span 3;}}
+#print{display:none;}
+@media print{
+  body{background:#fff;padding:0;}
+  body>*{display:none!important;}
+  #print{display:block!important;color:#000;}
+  #print h2{font-size:15pt;margin-bottom:4pt;}
+  #print p{font-size:9.5pt;margin-bottom:8pt;}
+  #print table{border-collapse:collapse;width:100%;font-size:9.5pt;}
+  #print th,#print td{border:1px solid #999;padding:3pt 5pt;}
+  #print .r{text-align:right;white-space:nowrap;}
+  #print tr{break-inside:avoid;}
+}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>🛍️ 梶原果樹園 果実袋 在庫管理</h1><div class="sub">荒尾市 ― 使った枚数は「袋かけ管理」から自動で入ります</div></div>
+  <span id="sync-dot">接続中…</span>
+</header>
+<main>
+  <div class="bar">
+    <label for="year">対象の年</label><input type="number" id="year" inputmode="numeric">
+    <button class="btn" id="prev-year" style="display:none;"></button>
+    <button class="btn" id="print-btn">🖨 棚卸表を印刷</button>
+  </div>
+  <div class="total"><div id="sum-title"></div><div id="sum">―</div><div class="note" id="sum-info"></div></div>
+  <div id="warn"></div>
+  <div class="note"><b>計算上の残り＝期首＋購入−使用</b>。期首は、空欄なら前の年の「実際の残り」を使います。年末に数えた枚数を「実際の残り」に入れてください。入力は自動で保存されます。</div>
+  <div id="list"><div class="empty">データを読み込んでいます…</div></div>
+</main>
+<div id="print"></div>
+
+<script>
+const BAGGING_PATH='kajiwara_bagging';   // 袋かけ管理アプリのデータ（読み取りだけ。書き込まない）
+let bagging=null, stock=null, dataRef=null, drawn='';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const has=v=>v!==undefined&&v!==null&&v!=='';
+const num=v=>{ const n=parseFloat(v); return isNaN(n)?0:n; };
+const n0=n=>n.toLocaleString('ja-JP',{maximumFractionDigits:2});
+const yen=n=>'¥'+n.toLocaleString('ja-JP');
+const arr=x=>Array.isArray(x)?x.filter(Boolean):x&&typeof x==='object'?Object.values(x):[];
+// Firebaseのキーに使えない文字だけ置き換える
+const keyOf=name=>name.replace(/[.#$\[\]\/%\x00-\x1f\x7f]/g,c=>'%'+c.charCodeAt(0).toString(16).padStart(2,'0'));
+const year=()=>{ const y=parseInt($('year').value); return y>=2000&&y<=2100?y:new Date().getFullYear(); };
+
+function bagNames(){
+  const out=[]; const add=n=>{ n=String(n||'').trim(); if(n&&n!=='その他'&&!out.includes(n)) out.push(n); };
+  arr(bagging.bagTypes).forEach(add);
+  arr(bagging.records).forEach(r=>add(r.bagType)); arr(bagging.stockRecords).forEach(r=>add(r.bagType));
+  arr(stock.items).forEach(i=>add(i.name));
+  return out;
+}
+const yr=(name,y)=>{ const it=(stock.items||{})[keyOf(name)]; return (it&&it.years&&it.years[y])||{}; };
+function calc(name,y){
+  const d=yr(name,y), pe=yr(name,y-1).e;
+  const used=arr(bagging.records).filter(r=>String(r.bagType||'').trim()===name&&String(r.date||'').slice(0,4)===String(y)).reduce((s,r)=>s+num(r.count),0);
+  const carry=has(pe)?num(pe):null;
+  const open=has(d.s)?num(d.s):(carry||0);
+  const left=open+num(d.b)-used;
+  const real=has(d.e)?num(d.e):null;
+  const qty=real!==null?real:Math.max(0,left);
+  const per=num(d.per)||1000, price=num(d.p);
+  const last=arr(bagging.stockRecords).filter(r=>String(r.bagType||'').trim()===name&&String(r.date||'').slice(0,4)===String(y)).sort((a,b)=>a.date.localeCompare(b.date)||num(a.id)-num(b.id)).pop()||null;
+  return {d,used,carry,open,buy:num(d.b),left,real,qty,per,price,value:Math.round(qty*price/per),last};
+}
+
+const FIELDS=[['s','期首'],['b','購入']];
+function draw(){
+  const y=year(), names=bagNames();
+  $('list').innerHTML=names.length?names.map((n,i)=>`<section class="item" data-i="${i}">
+    <div class="hd"><div class="nm">${esc(n)}</div><div class="amt"></div></div>
+    <div class="f">
+      ${FIELDS.map(([k,l])=>`<div><label for="${k}${i}">${l}（枚）</label><input type="number" min="0" step="any" inputmode="numeric" id="${k}${i}" data-k="${k}"></div>`).join('')}
+      <div><span class="lb">使用（自動）</span><div class="val used"></div></div>
+      <div><span class="lb">計算上の残り</span><div class="val left"></div></div>
+      <div class="real"><label for="e${i}">実際の残り</label><input type="number" min="0" step="any" inputmode="numeric" id="e${i}" data-k="e"></div>
+      <div class="pr"><label for="p${i}">単価</label><div class="price"><input type="number" min="0" step="any" inputmode="decimal" id="p${i}" data-k="p" placeholder="0">円 /<input type="number" min="1" step="any" inputmode="numeric" data-k="per" aria-label="${esc(n)} 単価が何枚あたりか" placeholder="1000">枚</div></div>
+    </div><div class="msg"></div></section>`).join(''):'<div class="empty">袋種がまだありません。<br>「袋かけ管理」アプリで袋種を追加すると、ここに出ます。</div>';
+  drawn=y+'\n'+names.join('\n');
+}
+// 入力中の欄は触らず、それ以外の欄と計算結果だけを更新する
+function refresh(){
+  if(!bagging||!stock) return;
+  const y=year(), names=bagNames();
+  if(drawn!==y+'\n'+names.join('\n')) draw();
+  let total=0, cnt=0, est=0; const noPrice=[], minus=[]; let body='';
+  names.forEach((n,i)=>{
+    const c=calc(n,y), el=$('list').querySelector(`[data-i="${i}"]`);
+    el.querySelectorAll('input').forEach(inp=>{
+      const k=inp.dataset.k; if(inp!==document.activeElement) inp.value=has(c.d[k])?c.d[k]:'';
+      if(k==='s') inp.placeholder=c.carry!==null?String(c.carry):'0'; if(k==='b') inp.placeholder='0'; if(k==='e') inp.placeholder='未入力';
+    });
+    el.querySelector('.used').textContent=n0(c.used);
+    const l=el.querySelector('.left'); l.textContent=n0(c.left); l.classList.toggle('neg',c.left<0);
+    el.querySelector('.amt').textContent=c.price&&c.qty?yen(c.value):'-';
+    const m=[];
+    if(c.left<0){ m.push('<b>使った枚数が、期首と購入の合計より多くなっています。期首か購入の枚数を確かめてください。</b>'); if(c.real===null) minus.push(n); }
+    if(c.real!==null&&c.real!==c.left) m.push(`実際の残りは、計算より ${n0(Math.abs(c.real-c.left))}枚 ${c.real<c.left?'少ない':'多い'}です。`);
+    if(c.last){ const [,mo,da]=c.last.date.split('-'); m.push(`袋かけ管理の最新の残数：${n0(num(c.last.remaining))}枚（${+mo}/${+da}時点）`+(c.real===null?` <button class="btn small" data-use="${num(c.last.remaining)}">実際の残りに入れる</button>`:'')); }
+    if(c.used) m.push(`来年も同じだけ使う場合の不足：${n0(Math.max(0,c.used-c.qty))}枚`);
+    el.querySelector('.msg').innerHTML=m.join('<br>');
+    if(c.qty){ cnt++; if(c.real===null) est++; if(!c.price) noPrice.push(n);
+      body+=`<tr><td>${esc(n)}</td><td class="r">${n0(c.open)}</td><td class="r">${n0(c.buy)}</td><td class="r">${n0(c.used)}</td><td class="r">${n0(c.qty)}${c.real===null?' ※':''}</td><td class="r">${c.price?yen(c.price)+' / '+n0(c.per)+'枚':'未入力'}</td><td class="r">${c.price?yen(c.value):'-'}</td></tr>`; }
+    total+=c.value;
+  });
+  const lost=arr(bagging.records).filter(r=>String(r.date||'').slice(0,4)===String(y)&&(!String(r.bagType||'').trim()||r.bagType==='その他')).reduce((s,r)=>s+num(r.count),0);
+  const w=[];
+  if(minus.length) w.push('残りがマイナスのため、0枚として計算している袋：'+minus.map(esc).join('、'));
+  if(noPrice.length) w.push('単価が入っていないため、総額に含まれていない袋：'+noPrice.map(esc).join('、'));
+  if(lost) w.push(`袋かけ管理に、袋種が選ばれていない記録が ${n0(lost)}枚 あります。使用数に入っていません。`);
+  $('warn').innerHTML=w.join('<br>');
+  $('sum-title').textContent=y+'年末に残っている果実袋の総額'; $('sum').textContent=yen(total);
+  const e=est?`${est}件は「実際の残り」が未入力のため、計算上の残りで計算した概算です`:'';
+  $('sum-info').textContent=`在庫のある袋 ${cnt}件`+(e?'　'+e:'');
+  $('print').innerHTML=`<h2>${y}年 果実袋棚卸表</h2><p>梶原果樹園　${y}年12月31日現在</p>${est?'<p>※は実際に数えた枚数ではなく、計算上の残りです。</p>':''}${w.length?`<p>${w.join('<br>')}</p>`:''}<table><thead><tr><th>袋種</th><th>期首</th><th>購入</th><th>使用</th><th>年末の残り</th><th>単価</th><th>金額</th></tr></thead><tbody>${body}<tr><td colspan="6" class="r"><b>合計（${cnt}件）</b></td><td class="r"><b>${yen(total)}</b></td></tr></tbody></table>`;
+  const now=new Date(), pb=$('prev-year'), py=now.getFullYear()-1;
+  pb.style.display=now.getMonth()<3&&y!==py?'':'none'; pb.textContent=`申告用に${py}年を見る`;
+}
+
+function dot(t,c){ const e=$('sync-dot'); e.textContent=t; e.style.background=c; }
+let pending=0, online=false;
+function showState(){ if(!online) dot('オフライン','#888'); else if(pending) dot('保存中…','#b86a00'); else if(bagging&&stock) dot('同期済 ✓','#3a8a2a'); else dot('読み込み中…','#888'); }
+// 変えた欄だけを保存する（他の端末で同時に入力した別の欄を消さない）
+function save(name,y,k,v){
+  const p='items/'+keyOf(name); pending++; showState();
+  return dataRef.update({[p+'/name']:name,[p+'/years/'+y+'/'+k]:v}).then(()=>{ pending--; showState(); })
+    .catch(e=>{ pending--; console.error(e); dot('保存失敗','#c0392b'); alert('保存できませんでした。電波とログインの状態を確かめて、もう一度入力してください。'); });
+}
+$('list').addEventListener('change',e=>{
+  const inp=e.target.closest('input[data-k]'); if(!inp) return;
+  const name=bagNames()[+inp.closest('.item').dataset.i], k=inp.dataset.k, t=inp.value.trim(), v=parseFloat(t);
+  if(inp.validity.badInput||(t!==''&&(isNaN(v)||v<0||(k==='per'&&v===0)))){ alert(k==='per'?'1以上の数を入れてください':'0以上の数を入れてください'); inp.value=has(yr(name,year())[k])?yr(name,year())[k]:''; return; }
+  save(name,year(),k,t===''?null:v);
+});
+$('list').addEventListener('click',e=>{
+  const b=e.target.closest('[data-use]'); if(!b) return;
+  save(bagNames()[+b.closest('.item').dataset.i],year(),'e',num(b.dataset.use));
+});
+$('year').addEventListener('change',()=>{ $('year').value=year(); refresh(); });
+$('prev-year').addEventListener('click',()=>{ $('year').value=new Date().getFullYear()-1; refresh(); });
+$('print-btn').addEventListener('click',()=>{ if(!bagging||!stock){ alert('データを読み込み中です。少し待ってからもう一度押してください。'); return; } refresh(); print(); });
+
+$('year').value=new Date().getFullYear();
+(function(){
+  if(typeof firebase==='undefined'){ dot('接続失敗','#c0392b'); return; }
+  const fail=e=>{ console.error(e); dot('接続失敗','#c0392b'); $('list').innerHTML='<div class="empty">データを読み込めませんでした。<br>電波を確かめて、開き直してください。</div>'; };
+  try{
+    firebase.initializeApp(FIREBASE_CONFIG);
+    const db=firebase.database(); dataRef=db.ref(FIREBASE_PATH);
+    db.ref('.info/connected').on('value',s=>{ online=s.val()===true; showState(); });
+    db.ref(BAGGING_PATH).on('value',s=>{ bagging=s.val()||{}; refresh(); showState(); },fail);
+    dataRef.on('value',s=>{ stock=s.val()||{}; refresh(); showState(); },fail);
+  }catch(e){ fail(e); }
+})();
+</script>
+<script>
+/* アプリバージョン表示 */
+(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:13px;font-weight:700;color:#555;background:rgba(255,255,255,0.85);padding:3px 10px;border-radius:9px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
+</script>
+</body>
+</html>
