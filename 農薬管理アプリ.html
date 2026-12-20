@@ -113,6 +113,7 @@ td.sug{background:#fff7e6;color:#9a5a00;text-align:right;font-weight:700;}
   <div class="bar">
     <label style="font-size:0.8rem;color:var(--text-light);">今年</label>
     <input type="number" id="mat-year" style="width:84px;" onchange="render()">
+    <label style="font-size:0.8rem;color:var(--text-light);">並び順 <select class="sort-sel" onchange="setSort(this.value)"><option value="kana">あいうえお順</option><option value="cat">分類別</option></select></label>
     <button class="btn" onclick="addItem()">＋ 農薬を追加</button>
     <button class="btn" onclick="carryAll()" title="全農薬の前年期末を今年期首へコピー">前年末→今年期首</button>
   </div>
@@ -172,6 +173,7 @@ td.sug{background:#fff7e6;color:#9a5a00;text-align:right;font-weight:700;}
   <div class="bar">
     <label for="tana-year" style="font-size:0.8rem;color:var(--text-light);">棚卸する年</label>
     <input type="number" id="tana-year" style="width:84px;" onchange="renderTana()">
+    <label style="font-size:0.8rem;color:var(--text-light);">並び順 <select class="sort-sel" onchange="setSort(this.value)"><option value="kana">あいうえお順</option><option value="cat">分類別</option></select></label>
     <label style="font-size:0.82rem;display:flex;align-items:center;gap:5px;"><input type="checkbox" id="tana-only" onchange="renderTana()"> 在庫があるものだけ表示</label>
     <button class="btn" onclick="printTana()">🖨 印刷する</button>
   </div>
@@ -259,7 +261,7 @@ function init(){
   document.getElementById('mat-year').value=new Date().getFullYear();
   document.getElementById('order-year').value=new Date().getFullYear();
   const now=new Date(); document.getElementById('tana-year').value=now.getFullYear()-(now.getMonth()<3?1:0);   // 1〜3月は申告する前年を開く
-  renderCatList(); renderSubMgr();
+  renderCatList(); renderSubMgr(); syncSortSel();
   render();
 }
 
@@ -275,6 +277,23 @@ function showPage(name,e){
   if(name==='table') render();
 }
 
+// ===== 並び順（端末ごとに記憶） =====
+let sortMode='kana'; try{ if(localStorage.getItem('kajiwara_noyaku_sort')==='cat') sortMode='cat'; }catch(e){}
+function syncSortSel(){ document.querySelectorAll('.sort-sel').forEach(e=>{ e.value=sortMode; }); }
+function setSort(v){ sortMode=v; try{ localStorage.setItem('kajiwara_noyaku_sort',v); }catch(e){} syncSortSel(); render(); renderTana(); }
+// 漢字・英字で始まる農薬の読み（五十音の正しい位置に並べるため）
+const YOMI=[['消石灰','ショウセッカイ'],['石灰','セッカイ'],['硝酸','ショウサン'],['硫酸','リュウサン'],['硫黄','イオウ'],['水和硫黄','スイワイオウ'],['炭酸','タンサン'],['塩化','エンカ'],['尿素','ニョウソ'],['苦土','クド'],['機械油','キカイユ'],['展着','テンチャク'],['ic','アイシー']];
+function yomi(m){ const n=normKey(m.name); const r=YOMI.find(x=>n.startsWith(x[0])); return r?r[1]+n.slice(r[0].length):n; }
+const KANA=new Intl.Collator('ja',{numeric:true});
+function byKana(a,b){ const x=yomi(a),y=yomi(b); return (x?0:1)-(y?0:1)||KANA.compare(x,y)||KANA.compare(a.cap||'',b.cap||''); }   // 名前が空の行は最後
+function kanaRow(m){
+  const y=yomi(m); if(!y) return '名称未設定';
+  let c=y.normalize('NFD').charCodeAt(0); if(c>=0x3041&&c<=0x3096) c+=0x60;
+  if(c<0x30A1||c>0x30F4) return c<0x3000?'英数字':'漢字など';
+  let r=''; ['ァア','カカ','ササ','タタ','ナナ','ハハ','ママ','ャヤ','ララ','ヮワ'].forEach(p=>{ if(c>=p.charCodeAt(0)) r=p[1]; });
+  return r+'行';
+}
+
 function catOpts(sel){ return '<option value=""></option>'+cats.map(c=>`<option ${c===sel?'selected':''}>${c}</option>`).join(''); }
 
 function render(){
@@ -283,8 +302,8 @@ function render(){
   document.getElementById('ty-label').textContent=y;
   const wrap=document.getElementById('table-wrap');
   if(!materials.length){ wrap.innerHTML='<div class="empty">農薬がまだありません<br>「＋農薬を追加」で登録してください</div>'; return; }
-  // カテゴリ順→サブ順→名前順
-  const order=[...cats]; const sorted=[...materials].sort((a,b)=>{
+  // あいうえお順、または カテゴリ順→サブ順→名前順
+  const order=[...cats]; const sorted=[...materials].sort(sortMode==='kana'?byKana:(a,b)=>{
     const ca=order.indexOf(a.cat),cb=order.indexOf(b.cat);
     return (ca<0?99:ca)-(cb<0?99:cb)
       || (a.sub||'').localeCompare(b.sub||'')
@@ -603,10 +622,13 @@ function tanaGroups(){
 }
 function renderTana(){
   const y=tanaYear(), only=document.getElementById('tana-only').checked;
+  const kana=sortMode==='kana';
+  let groups=tanaGroups();
+  if(kana){ groups=[]; [...materials].sort(byKana).forEach(m=>{ const k=kanaRow(m),l=groups[groups.length-1]; if(l&&l[0]===k) l[1].push(m); else groups.push([k,[m]]); }); }
   let h='';
-  tanaGroups().forEach(([c,list],i)=>{
+  groups.forEach(([c,list],i)=>{
     const rows=only?list.filter(m=>tanaVal(m,y).e!==0):list; if(!rows.length)return;
-    h+=`<div class="tana-cat"><span>${esc(c)}</span><span id="tana-sub-${i}"></span></div>`;
+    h+=`<div class="tana-cat"><span>${esc(c)}</span>${kana?'':`<span id="tana-sub-${i}"></span>`}</div>`;
     h+=rows.map(m=>{ const t=tanaVal(m,y); const nm=esc(m.name||'(名称未設定)');
       return `<div class="tana-row"><div class="nm">${nm}<small>${esc(m.cap)}</small></div>
         <label>残り<input type="number" min="0" step="any" inputmode="decimal" aria-label="${nm} 残り" value="${t.e||''}" placeholder="0" onchange="setTana('${esc(m.id)}','e',this)"></label>
