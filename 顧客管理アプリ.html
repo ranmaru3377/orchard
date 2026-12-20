@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<script>
+/* 自動更新チェック：最新版があれば自動で読み込み直す */
+(function(){try{var rv=new URLSearchParams(location.search).get('v');fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var sv=d&&(d.v||d.version);if(sv&&rv!==sv){location.replace(location.pathname+'?v='+encodeURIComponent(sv));}}).catch(function(){});}catch(e){}})();
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>梶原果樹園 顧客検索・購入履歴</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAlRsl5eY2sI2kCrliwSK3H36cx8oWYKHA",
+  authDomain: "kajiwara-orchard.firebaseapp.com",
+  databaseURL: "https://kajiwara-orchard-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "kajiwara-orchard",
+  storageBucket: "kajiwara-orchard.firebasestorage.app",
+  messagingSenderId: "1029372905399",
+  appId: "1:1029372905399:web:e8bc3efe1c2fdac4688a32"
+};
+const FIREBASE_PATH = "kajiwara_customers";
+</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="auth-gate.js"></script>
+<style>
+:root{--green:#2d5016;--green-mid:#5a8a3a;--green-pale:#eaf3e0;--border:#d5d5c8;--text:#333;--text-light:#6b6b62;--amber:#9a5a00;}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;background:#f4f3ec;color:var(--text);padding-bottom:60px;}
+button,input,select{font-family:inherit;}
+header{background:var(--green);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;}
+header a{color:#fff;text-decoration:none;font-size:.85rem;padding:8px 0;white-space:nowrap;}
+header h1{font-size:1.05rem;}
+#sync-dot{font-size:.7rem;padding:4px 10px;border-radius:14px;background:#777;font-weight:700;white-space:nowrap;margin-left:auto;}
+.tabs{display:flex;background:#fff;border-bottom:1px solid var(--border);}
+.tab-btn{flex:1;padding:13px 4px;border:none;background:none;font-size:.9rem;color:var(--text-light);cursor:pointer;border-bottom:3px solid transparent;}
+.tab-btn.active{color:var(--green);font-weight:700;border-bottom-color:var(--green);}
+.page{display:none;padding:12px;max-width:1200px;margin:0 auto;}
+.page.active{display:block;}
+.card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;}
+.btn{padding:11px 16px;border:1.5px solid var(--green-mid);background:#fff;color:var(--green);border-radius:8px;font-size:.9rem;cursor:pointer;}
+.btn.solid{background:var(--green);color:#fff;border-color:var(--green);font-weight:700;}
+.btn.danger{border-color:#c0392b;color:#c0392b;}
+.btn:disabled{opacity:.5;}
+.note{font-size:.8rem;color:var(--text-light);line-height:1.7;}
+.empty{text-align:center;color:var(--text-light);padding:32px 12px;font-size:.92rem;line-height:1.9;}
+h2{font-size:1rem;color:var(--green);margin-bottom:8px;}
+.search{position:sticky;top:0;background:#f4f3ec;padding:4px 0 8px;z-index:5;}
+.search input{width:100%;font-size:1.1rem;padding:14px;border:2px solid var(--green-mid);border-radius:12px;background:#fff;color:var(--text);}
+#count{padding:6px 2px 0;}
+.row{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px;cursor:pointer;color:var(--text);}
+.row.sel{border-color:var(--green);background:var(--green-pale);}
+.row .n{font-size:1.02rem;font-weight:700;overflow-wrap:anywhere;}
+.row .k{font-size:.74rem;font-weight:400;color:var(--text-light);margin-left:6px;}
+.row .s{font-size:.82rem;color:var(--text-light);margin-top:4px;line-height:1.6;overflow-wrap:anywhere;}
+.hit{color:var(--amber);font-weight:700;}
+.split{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;}
+#detail{display:none;}
+.show-detail #detail{display:block;}
+.show-detail #left{display:none;}
+@media(min-width:760px){
+  .split{grid-template-columns:minmax(280px,380px) minmax(0,1fr);}
+  #detail,.show-detail #left{display:block;}
+  #detail #back{display:none;}
+}
+#detail h2{font-size:1.25rem;color:var(--text);overflow-wrap:anywhere;}
+.info{font-size:.92rem;line-height:1.9;overflow-wrap:anywhere;}
+.tk{display:inline-block;font-size:.8rem;font-weight:400;color:var(--text-light);min-width:4.6em;}
+.tel{display:block;font-size:1.05rem;font-weight:700;color:var(--green);padding:6px 0;margin-right:16px;}
+.sum{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:10px;padding-top:10px;border-top:1px solid #eee;}
+.sum b{display:block;font-size:1.1rem;font-variant-numeric:tabular-nums;}
+.sum span{font-size:.76rem;color:var(--text-light);}
+.year{display:flex;justify-content:space-between;font-weight:700;color:var(--green);border-bottom:2px solid var(--green-pale);padding:4px 0;margin-top:14px;font-variant-numeric:tabular-nums;}
+.ord{padding:10px 0;border-bottom:1px solid #eee;font-size:.9rem;line-height:1.7;overflow-wrap:anywhere;}
+.ord .h{display:flex;justify-content:space-between;gap:10px;font-weight:700;font-variant-numeric:tabular-nums;}
+.ord .m{font-size:.8rem;color:var(--text-light);}
+.dest{padding:6px 0;}
+.dest+.dest{border-top:1px dashed #ddd;}
+.map{width:100%;border-collapse:collapse;font-size:.86rem;table-layout:fixed;}
+.map td,.map th{padding:8px 6px;border-bottom:1px solid #eee;text-align:left;vertical-align:middle;overflow-wrap:anywhere;}
+.map th{background:var(--green-pale);color:var(--green);}
+.map select{font-size:16px;padding:8px 4px;width:100%;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--text);}
+.map tr.on td{background:#f6faf2;}
+.map .ex{color:var(--text-light);font-size:.8rem;margin-top:2px;}
+.err{color:#c0392b;font-weight:700;margin:10px 0;line-height:1.7;}
+.ok{color:var(--green);font-weight:700;margin:10px 0;line-height:1.7;}
+.batch{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #eee;font-size:.86rem;line-height:1.6;overflow-wrap:anywhere;}
+.batch .btn{flex-shrink:0;}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
+:focus-visible{outline:3px solid #e8870c;outline-offset:1px;}
+</style>
+</head>
+<body>
+<header>
+  <a href="menu.html">‹ メニュー</a>
+  <h1>👥 顧客検索</h1>
+  <span id="sync-dot">接続中…</span>
+</header>
+<div class="tabs">
+  <button class="tab-btn active" data-page="search">🔍 検索</button>
+  <button class="tab-btn" data-page="import">📥 CSV取り込み</button>
+</div>
+
+<div id="page-search" class="page active">
+  <div class="split" id="split">
+    <div id="left">
+      <div class="search">
+        <input id="q" type="search" placeholder="氏名・電話番号・住所で検索" aria-label="氏名・電話番号・住所で検索" autocomplete="off" autocorrect="off" spellcheck="false">
+        <div id="count" class="note" aria-live="polite"></div>
+      </div>
+      <div id="list"><div class="empty">データを読み込んでいます…</div></div>
+    </div>
+    <div id="detail"></div>
+  </div>
+</div>
+
+<div id="page-import" class="page">
+  <div class="card">
+    <h2>産直くんのCSVを取り込む</h2>
+    <p class="note">産直くんから書き出した「受注データ」のCSVを選びます。「得意先一覧表」も取り込めます。同じデータを何度取り込んでも、二重には登録されません。</p>
+    <input type="file" id="file" hidden>
+    <div class="bar"><button class="btn solid" id="pick">CSVファイルを選ぶ</button></div>
+    <div id="msg"></div>
+  </div>
+  <div id="mapper"></div>
+  <div class="card">
+    <h2>取り込みの記録</h2>
+    <div id="batches"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yen=n=>Number(n||0).toLocaleString('ja-JP')+'円';
+const slash=d=>String(d||'').replace(/-/g,'/');
+
+/* ===== 文字の整形（検索と名寄せに使う） ===== */
+const VARIANT={'髙':'高','﨑':'崎','嵜':'崎','斎':'斉','齋':'斉','齊':'斉','邊':'辺','邉':'辺','濱':'浜','濵':'浜','澤':'沢','廣':'広','德':'徳','嶋':'島','嶌':'島','櫻':'桜','國':'国','眞':'真','𠮷':'吉','冨':'富','瀨':'瀬','榮':'栄','龍':'竜','瀧':'滝','藪':'薮','惠':'恵'};
+function norm(s){
+  s=String(s||'').normalize('NFKC').toLowerCase()
+    .replace(/[\u3041-\u3096]/g,c=>String.fromCharCode(c.charCodeAt(0)+0x60))
+    .replace(/[\s\-‐-―−ー・.,、。()]/g,'');
+  return Array.from(s,c=>VARIANT[c]||c).join('');
+}
+function cleanTel(s){
+  const t=String(s||'').normalize('NFKC').trim();
+  const d=t.replace(/\D/g,'');
+  // Excelで保存し直すと先頭の0が消えることがあるので補う
+  if(/^[1-9]\d{8,9}$/.test(d)&&!/^\+/.test(t))return '0'+d;
+  return t;
+}
+const digits=s=>String(s||'').normalize('NFKC').replace(/\D/g,'');
+function telKind(s){   // 番号の先頭と桁数で見分ける。どちらでもないもの（050・0120・桁違いなど）は「電話」
+  const d=digits(s);
+  if(/^0[789]0\d{8}$/.test(d))return '📱 携帯';
+  if(/^0(?!120|800|570)\d{9}$/.test(d))return '📞 固定';
+  return '📞 電話';
+}
+function num(s){
+  const t=String(s||'').normalize('NFKC').replace(/[,\s¥\\円]/g,'').replace(/^[△▲]/,'-');
+  const m=t.match(/^-?\d+(\.\d+)?/);return m?Number(m[0]):null;
+}
+function parseDate(s){
+  const t=String(s||'').normalize('NFKC').trim();let m,y;
+  const mk=(y,mo,d)=>(mo>=1&&mo<=12&&d>=1&&d<=31)?y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'):'';
+  if((m=t.match(/^(\d{4})(\d{2})(\d{2})(?!\d)/)))return mk(+m[1],+m[2],+m[3]);
+  if((m=t.match(/^(\d{4})[\/\-.年]\s*(\d{1,2})[\/\-.月]\s*(\d{1,2})/)))return mk(+m[1],+m[2],+m[3]);
+  if((m=t.match(/^(R|令和|H|平成|S|昭和)\s*(\d{1,2}|元)[\/\-.年]\s*(\d{1,2})[\/\-.月]\s*(\d{1,2})/i))){
+    y=m[2]==='元'?1:+m[2];
+    return mk(y+(/R|令和/i.test(m[1])?2018:/H|平成/i.test(m[1])?1988:1925),+m[3],+m[4]);
+  }
+  if((m=t.match(/^(\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/)))return mk(2000+ +m[1],+m[2],+m[3]);
+  return '';
+}
+function hash(str){
+  let a=0xdeadbeef,b=0x41c6ce57;
+  for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
+  a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);
+  b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
+  return (4294967296*(2097151&b)+(a>>>0)).toString(36);
+}
+
+/* ===== CSVの読み取り ===== */
+function decode(buf){
+  const u=new Uint8Array(buf);
+  if(u[0]===0xFF&&u[1]===0xFE)return new TextDecoder('utf-16le').decode(buf);
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch(e){}
+  return new TextDecoder('shift_jis').decode(buf);
+}
+function parseCSV(text){
+  text=text.replace(/^\uFEFF/,'');
+  const first=text.split(/\r?\n/,10).join('\n');
+  const sep=(first.split('\t').length>first.split(',').length)?'\t':',';
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;}
+    else if(c==='"'&&cur==='')q=true;
+    else if(c===sep){row.push(cur.trim());cur='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cur.trim());rows.push(row);row=[];cur='';}
+    else cur+=c;
+  }
+  if(cur!==''||row.length){row.push(cur.trim());rows.push(row);}
+  return rows.filter(r=>r.some(c=>c!==''));
+}
+
+/* ===== 項目の種類と自動判定 ===== */
+const FIELDS=[['','（使わない）'],
+ ['cc','お客様：コード'],['cn','お客様：氏名'],['ck','お客様：フリガナ'],['ct','お客様：電話番号'],['cz','お客様：郵便番号'],['ca','お客様：住所'],
+ ['rn','届け先：氏名'],['rk','届け先：フリガナ'],['rt','届け先：電話番号'],['rz','届け先：郵便番号'],['ra','届け先：住所'],
+ ['d','購入日（受注日）'],['s','発送日'],['o','受注番号'],['p','商品名'],['q','数量'],['u','単価'],['m','金額'],['t','送り状番号'],['n','備考']];
+const MULTI=['cn','ck','ca','ct','rn','rk','ra','rt','n'];   // 複数の列をつなげてよい項目
+function guessOne(h){
+  h=String(h||'').normalize('NFKC').toLowerCase().replace(/\s/g,'');
+  if(!h)return '';
+  if(/fax|ファックス|生年月日|登録|更新|作成|担当|部署|印刷|税|送料|手数料|メール|mail|店所|仕分/.test(h))return '';
+  if(/送り?状.*(番号|no)|問い?合わ?せ?.*(番号|no)|追跡/.test(h))return 't';
+  if(/(日|日付|年月日)$/.test(h)){
+    if(/受注|注文|受付|購入|売上|伝票|取引/.test(h))return 'd';
+    if(/発送|出荷/.test(h))return 's';
+    return /^(日付|年月日)$/.test(h)?'d':'';
+  }
+  if(/時間|希望|指定|敬称|区分|種別/.test(h))return '';
+  if(/商品|品名|品種|品目/.test(h)){
+    if(/コード|番号|no|id|区分|分類/.test(h))return '';
+    if(/数量|個数/.test(h))return 'q';
+    if(/単価/.test(h))return 'u';
+    if(/金額|合計|代金/.test(h))return 'm';
+    return /カナ|略/.test(h)?'':'p';
+  }
+  if(/数量|個数|口数/.test(h))return 'q';
+  if(/単価/.test(h))return 'u';
+  if(/金額|合計|小計|代金|売上高/.test(h))return 'm';
+  if(/備考|メモ|摘要/.test(h))return 'n';
+  const who=/届|送り先|送付先|配送先|発送先|荷受/.test(h)?'r':'c';
+  if(/電話|tel|携帯/.test(h))return who+'t';
+  if(/郵便|〒|zip/.test(h))return who+'z';
+  if(/[カガ]ナ|[かが]な|よみ|ヨミ|読み/.test(h))return who+'k';
+  if(/住所|都道府県|市区|市町村|町名|番地|建物|マンション|アパート/.test(h))return /コード/.test(h)?'':who+'a';
+  if(/コード|番号|no\.?$|id$/.test(h)){
+    if(who==='r')return '';
+    if(/顧客|客|得意先|依頼主|注文主|注文者|会員/.test(h))return 'cc';
+    if(/受注|注文|伝票|売上|管理/.test(h))return 'o';
+    return '';
+  }
+  if(/名|依頼主|注文主|注文者|お客様|届け?先$/.test(h))return who+'n';
+  return '';
+}
+function guess(head){
+  const g=head.map(guessOne),used={};
+  const numbered=i=>/\d/.test(String(head[i]).normalize('NFKC'));
+  g.forEach((f,i)=>{
+    if(!f)return;
+    if(used[f]===undefined){used[f]=i;return;}
+    if('mpqu'.includes(f)){                       // 商品1・商品2… のような番号付きだけ複数可
+      if(numbered(i)&&numbered(used[f]))return;
+      if(f==='m'&&/合計/.test(head[i])&&!/合計/.test(head[used[f]])&&!numbered(used[f])){g[used[f]]='';used[f]=i;}
+      else g[i]='';
+    }else if(!MULTI.includes(f))g[i]='';
+  });
+  return g;
+}
+function findHeader(rows){
+  let best=-1,score=1;
+  rows.slice(0,10).forEach((r,i)=>{const s=new Set(r.map(guessOne).filter(Boolean)).size;if(s>score){score=s;best=i;}});
+  return best;
+}
+
+/* ===== 行 → 記録 ===== */
+function toRecords(rows,map,batch){
+  const cols={};map.forEach((f,i)=>{if(f)(cols[f]=cols[f]||[]).push(i);});
+  const out={},seen={};let skipped=0,badDate=0,prev=null;
+  const isSale=!!(cols.d||cols.o||cols.p||cols.s);
+  for(const r of rows){
+    const all=f=>(cols[f]||[]).map(i=>r[i]||'');
+    const get=f=>{const v=all(f).filter(Boolean);return (f==='ct'||f==='rt')?(v[0]||''):[...new Set(v)].join(f==='n'?' ':'');};
+    const b={};
+    ['cc','cn','ck','cz','ca','rn','rk','rz','ra','o','t','n'].forEach(f=>{const v=get(f);if(v)b[f]=v;});
+    ['ct','rt'].forEach(f=>{const v=cleanTel(get(f));if(v)b[f]=v;});
+    ['d','s'].forEach(f=>{const raw=get(f);if(!raw)return;const v=parseDate(raw);if(v)b[f]=v;else badDate++;});
+    if(!b.cn&&!b.cc&&!b.ct){
+      // 明細の2行目以降でお客様欄が空のとき、同じ受注番号なら前の行から引き継ぐ
+      if(prev&&b.o&&b.o===prev.o)['cc','cn','ck','ct','cz','ca','d'].forEach(f=>{if(prev[f]&&!b[f])b[f]=prev[f];});
+      else{skipped++;continue;}
+    }
+    prev=b;
+    const add=(x,key)=>{const n=seen[key]=(seen[key]||0)+1;x.b=batch;out[hash(key+'#'+n)]=x;};
+    const who=b.cc||norm(b.cn)+digits(b.ct);
+    if(!isSale){b.k=1;add(b,'M|'+who+'|'+digits(b.ct));continue;}
+    const key=p=>['S',b.o||'',b.d||b.s||'',who,norm(b.rn),norm(b.ra),norm(p)].join('|');
+    const P=all('p'),Q=all('q'),U=all('u'),M=all('m'),len=Math.max(P.length,1);let made=0;
+    for(let i=0;i<len;i++){
+      if(len>1&&!P[i])continue;
+      const x=Object.assign({},b),q=num(Q[i]),u=num(U[i]);let m=num(M[i]);
+      if(m===null&&u!==null)m=u*(q===null?1:q);
+      if(P[i])x.p=P[i];
+      if(q!==null)x.q=q;
+      if(m!==null)x.m=m;
+      add(x,key(P[i]));made++;
+    }
+    if(!made)add(b,key(''));
+  }
+  return {recs:out,skipped,badDate,isSale};
+}
+
+/* ===== 産直くん11「受注データ.CSV」専用の読み取り =====
+   1つの受注が「受注（商品）・運賃・ｸｰﾙ料金・手数料」の行に分かれ、
+   小計請求金額は各行に同じ値が繰り返し入る。受注Ｎｏ．ごとに1件へまとめる。 */
+const SK_NEED=['受注Ｎｏ．','内訳','内訳名','依頼主登録コード','依頼主名称','受注日','小計請求金額','商品名称','数量','金額（税込み金額）'];
+const isSanchoku=head=>SK_NEED.every(h=>head.includes(h));
+function sanchokuRecords(head,rows,batch){
+  const ix={};head.forEach((h,i)=>{if(!(h in ix))ix[h]=i;});
+  const by=new Map();let skipped=0,badDate=0;
+  for(const r of rows){
+    const g=h=>r[ix[h]]||'',no=g('受注Ｎｏ．');
+    if(!no||!(g('依頼主名称')||g('依頼主登録コード'))){skipped++;continue;}
+    const d=parseDate(g('受注日')),k=no+'|'+d.slice(0,4);
+    let x=by.get(k);
+    if(!x){
+      const addr=w=>['都道府県','市区町村','住所１','住所２','住所３'].map(h=>g(w+h)).join('');
+      x={b:batch,o:no,i:[]};
+      const put=(f,v)=>{if(v)x[f]=v;};
+      if(!d)badDate++;
+      put('d',d);put('s',parseDate(g('出荷日')));
+      put('cc',g('依頼主登録コード'));put('cn',g('依頼主名称'));put('ck',g('依頼主カナ'));put('ct',cleanTel(g('依頼主電話番号')));put('cz',g('依頼主郵便番号'));put('ca',addr('依頼主'));
+      put('rn',g('届け先名称'));put('rk',g('届け先カナ'));put('rt',cleanTel(g('届け先電話番号')));put('rz',g('届け先郵便番号'));put('ra',addr('届け先'));
+      put('n',g('受注メモ'));
+      const m=num(g('小計請求金額'));if(m!==null)x.m=m;
+      by.set(k,x);
+    }
+    // 項目の順番（f,m,p,q）は、保存後に読み直したときの順番と同じにしておく
+    const it={},m=num(g('金額（税込み金額）')),q=num(g('数量')),goods=g('内訳名')==='受注';
+    if(!goods)it.f=1;
+    if(m!==null)it.m=m;
+    it.p=g('商品名称')||g('内訳名');
+    if(goods&&q!==null)it.q=q;
+    x.i.push(it);
+  }
+  const recs={};by.forEach((x,k)=>{recs[hash('SK|'+k)]=x;});
+  return {recs,skipped,badDate,isSale:true};
+}
+
+/* ===== 記録 → お客様ごとにまとめる ===== */
+function buildCustomers(recs){
+  const parent={};
+  const find=x=>{if(parent[x]===undefined)parent[x]=x;while(parent[x]!==x){parent[x]=parent[parent[x]];x=parent[x];}return x;};
+  const list=Object.values(recs).map(r=>{
+    const keys=[],n=norm(r.cn),t=digits(r.ct);
+    if(r.cc)keys.push('c:'+r.cc);
+    if(n&&t)keys.push('t:'+t+'|'+n);
+    else if(!r.cc)keys.push(n?'n:'+n+'|'+norm(r.ca):'t:'+t);
+    keys.slice(1).forEach(k=>{parent[find(k)]=find(keys[0]);});
+    return {r,k:keys[0]};
+  });
+  const g={};
+  list.forEach(({r,k})=>{const id=find(k);(g[id]=g[id]||[]).push(r);});
+  const when=r=>r.d||r.s||'';
+  const cmp=(a,b)=>a<b?-1:a>b?1:0;
+  return Object.keys(g).map(id=>{
+    const rows=g[id];
+    rows.sort((a,b)=>cmp(when(b),when(a)));
+    const c={id};
+    const pref=rows.filter(r=>r.k).concat(rows.filter(r=>!r.k));   // 顧客台帳のCSVがあれば優先
+    ['cc','cn','ck','cz','ca'].forEach(f=>{const h=pref.find(r=>r[f]);c[f]=h?h[f]:'';});
+    const tels={};pref.forEach(r=>{const d=digits(r.ct);if(d&&!tels['t'+d])tels['t'+d]=r.ct;});
+    c.tels=Object.values(tels).sort((a,b)=>telKind(b).includes('携帯')-telKind(a).includes('携帯'));c.telText=c.tels.map(digits).join('|');
+    const sales=rows.filter(r=>!r.k),od={};
+    sales.forEach((r,i)=>{const k=r.o&&!r.i?'o'+r.o:when(r)?'d'+when(r):'x'+i;(od[k]=od[k]||[]).push(r);});
+    c.orders=Object.values(od).map(it=>({date:when(it[0]),no:it[0].o||'',items:it,sum:it.reduce((s,r)=>s+(r.m||0),0)}))
+      .sort((a,b)=>cmp(b.date,a.date));
+    c.total=c.orders.reduce((s,o)=>s+o.sum,0);c.last=c.orders.length?c.orders[0].date:'';
+    c.text=[...new Set(rows.flatMap(r=>[r.cn,r.ck,r.ca,r.cc]).filter(Boolean))].map(norm).join('|');
+    const rc={};sales.forEach(r=>{if(r.rn||r.rt||r.ra)rc[norm(r.rn)+digits(r.rt)+norm(r.ra)]=r;});
+    c.rcp=Object.values(rc).map(r=>({name:r.rn||r.ra||r.rt,text:[r.rn,r.rk,r.ra].filter(Boolean).map(norm).join('|'),tel:digits(r.rt)}));
+    c.sort=norm(c.ck||c.cn);
+    return c;
+  }).sort((a,b)=>cmp(b.last,a.last)||cmp(a.sort,b.sort));
+}
+
+/* ===== 検索 ===== */
+let RECS={},BATCHES={},CUST=[],selId=null,ready=false;
+function match(c,ws){   // 本人で一致=2／届け先で一致=その届け先／なし=0
+  const ok=(w,text,tel)=>(w.n&&text.includes(w.n))||(w.t&&tel.includes(w.t));
+  if(ws.every(w=>ok(w,c.text,c.telText)))return 2;
+  return c.rcp.find(r=>ws.every(w=>ok(w,r.text,r.tel)))||0;
+}
+function words(q){
+  q=q.normalize('NFKC').trim();
+  if(/^[+\d\s\-()‐-―−ー]+$/.test(q)){const t=digits(q);return t?[{n:t,t}]:[];}   // 電話番号は空白・ハイフンを無視
+  return q.split(/\s+/).map(w=>({n:norm(w),t:/^[\d\-]+$/.test(w)?digits(w):''})).filter(w=>w.n);
+}
+function renderList(){
+  if(!ready)return;
+  if(!CUST.length){
+    $('count').textContent='';
+    $('list').innerHTML='<div class="empty">まだお客様のデータがありません。<br>「📥 CSV取り込み」から産直くんのCSVを取り込んでください。</div>';return;
+  }
+  const w=words($('q').value),MAX=100;
+  let hits=CUST.map(c=>({c,m:w.length?match(c,w):2})).filter(x=>x.m);
+  hits=hits.filter(x=>x.m===2).concat(hits.filter(x=>x.m!==2));
+  $('count').textContent=(w.length?hits.length+'名が見つかりました':'全'+CUST.length+'名（最近購入した順）')+(hits.length>MAX?'　先頭の'+MAX+'名を表示':'');
+  $('list').innerHTML=hits.slice(0,MAX).map(({c,m})=>`<button class="row${c.id===selId?' sel':''}" data-id="${esc(c.id)}">
+    <div class="n">${esc(c.cn||'（氏名なし）')}<span class="k">${esc(c.ck)}</span></div>
+    <div class="s">${c.tels.map(t=>telKind(t)+' '+esc(t)+'<br>').join('')}${esc(c.ca)}</div>
+    <div class="s">${c.orders.length?'最終購入 '+esc(slash(c.last)||'日付なし')+'　'+c.orders.length+'回':'購入履歴なし'}${m!==2?'<br><span class="hit">届け先「'+esc(m.name)+'」で一致</span>':''}</div>
+  </button>`).join('')||'<div class="empty">見つかりませんでした。<br>名字だけ、または電話番号の下4桁でもお試しください。</div>';
+}
+function renderDetail(){
+  const c=CUST.find(x=>x.id===selId);
+  $('split').classList.toggle('show-detail',!!c);
+  if(!c){$('detail').innerHTML=CUST.length?'<div class="card empty">お客様を選ぶと、ここに購入履歴が出ます。</div>':'';return;}
+  let year=null;const ys={};
+  c.orders.forEach(o=>{const y=o.date.slice(0,4);ys[y]=(ys[y]||0)+o.sum;});
+  const hist=c.orders.map(o=>{
+    const y=o.date.slice(0,4);let h='';
+    if(y!==year){year=y;h=`<div class="year"><span>${y?y+'年':'日付なし'}</span><span>${ys[y]?yen(ys[y]):''}</span></div>`;}
+    return h+`<div class="ord"><div class="h"><span>${esc(slash(o.date)||'日付なし')}${o.items.length>1&&o.items[0].i?'　届け先'+o.items.length+'件':''}</span><span>${o.items.some(r=>r.m!==undefined)?yen(o.sum):''}</span></div>`+
+      o.items.map(r=>{
+        const to=[r.rn&&r.rn+' 様',r.rt,[r.rz&&'〒'+r.rz,r.ra].filter(Boolean).join(' ')].filter(Boolean).join('　');
+        const sub=[r.s&&r.s!==o.date&&'発送 '+slash(r.s),r.t&&'送り状 '+r.t,r.n].filter(Boolean).join('　');
+        if(r.i){
+          const multi=o.items.length>1,fee=r.i.filter(x=>x.f).map(x=>x.p+' '+yen(x.m)).join('　');
+          return `<div class="${multi?'dest':''}">`+r.i.filter(x=>!x.f).map(x=>`<div>${esc(x.p)}${x.q!==undefined?' × '+esc(x.q):''}　${yen(x.m)}</div>`).join('')+
+            (fee?`<div class="m">${esc(fee)}</div>`:'')+(to?`<div class="m">届け先：${esc(to)}</div>`:'')+
+            `<div class="m">${esc(sub?sub+'　':'')}受注番号 ${esc(r.o)}${multi?'　計 '+yen(r.m):''}</div></div>`;
+        }
+        return `<div>${esc(r.p||'（商品名なし）')}${r.q!==undefined?' × '+esc(r.q):''}${o.items.length>1&&r.m!==undefined?'　'+yen(r.m):''}</div>`+
+          (to?`<div class="m">届け先：${esc(to)}</div>`:'')+(sub?`<div class="m">${esc(sub)}</div>`:'');
+      }).join('')+(o.no&&!o.items[0].i?`<div class="m">受注番号 ${esc(o.no)}</div>`:'')+'</div>';
+  }).join('');
+  $('detail').innerHTML=`<button class="btn" id="back" style="margin-bottom:10px;">‹ 検索結果に戻る</button>
+  <div class="card"><div class="note">${esc(c.ck)}</div><h2>${esc(c.cn||'（氏名なし）')} 様</h2>
+    <div class="info">${c.tels.map(t=>`<a class="tel" href="tel:${esc(digits(t))}"><span class="tk">${telKind(t)}</span>${esc(t)}</a>`).join('')}
+    <div>${c.cz?'〒'+esc(c.cz)+' ':''}${esc(c.ca)}</div>${c.cc?`<div class="note">お客様コード ${esc(c.cc)}</div>`:''}</div>
+    <div class="sum"><div><span>購入回数</span><b>${c.orders.length}回</b></div><div><span>購入金額の合計</span><b>${yen(c.total)}</b></div><div><span>最終購入</span><b>${esc(slash(c.last)||'―')}</b></div></div></div>
+  <div class="card"><h2 style="font-size:1rem;color:var(--green);">購入履歴</h2>${hist||'<div class="empty">購入履歴はありません。</div>'}</div>`;
+  $('back').onclick=()=>{if(history.state&&history.state.detail)history.back();else{selId=null;renderDetail();renderList();}};
+}
+let listScroll=0;
+$('list').onclick=e=>{
+  const b=e.target.closest('.row');if(!b)return;
+  listScroll=scrollY;selId=b.dataset.id;
+  if(!(history.state&&history.state.detail))history.pushState({detail:1},'');   // スマホの「戻る」で一覧に戻れるように
+  renderDetail();
+  document.querySelectorAll('.row').forEach(r=>r.classList.toggle('sel',r===b));
+  scrollTo(0,0);
+};
+window.addEventListener('popstate',()=>{selId=null;renderDetail();renderList();scrollTo(0,listScroll);});
+$('q').oninput=renderList;
+document.querySelectorAll('.tab-btn').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+b.dataset.page));
+});
+
+/* ===== 保存先（Firebase） ===== */
+let dbRef=null,busy=false,lastStamp;
+function dot(t,c){$('sync-dot').textContent=t;$('sync-dot').style.background=c;}
+async function load(){
+  dot('読込中…','#777');
+  try{
+    const [r,b]=await Promise.all([dbRef.child('records').get(),dbRef.child('batches').get()]);
+    RECS=r.val()||{};BATCHES=b.val()||{};CUST=buildCustomers(RECS);ready=true;
+    renderDetail();renderList();renderBatches();dot('同期済 ✓','#3a7a2a');
+  }catch(e){
+    console.error(e);dot('読込失敗','#c0392b');
+    if(!ready)$('list').innerHTML='<div class="empty">データを読み込めませんでした。<br>電波の状態を確認して、画面を開き直してください。</div>';
+  }
+}
+async function saveAll(updates,progress){   // 大量でも止まらないよう分けて送る
+  const ks=Object.keys(updates),N=400;
+  for(let i=0;i<ks.length;i+=N){
+    const part={};ks.slice(i,i+N).forEach(k=>{part[k]=updates[k];});
+    await dbRef.update(part);progress(Math.min(i+N,ks.length),ks.length);
+  }
+}
+async function stamp(){lastStamp=Date.now();await dbRef.child('stamp').set(lastStamp);}
+
+/* ===== 取り込み画面 ===== */
+let F=null;   // 選んだファイル {name,rows,hi,head,map}
+const msg=(t,cls)=>{$('msg').innerHTML=t?`<div class="${cls||'note'}" role="status">${esc(t)}</div>`:'';};
+$('pick').onclick=()=>{if(!dbRef){msg('まだ接続中です。少し待ってからもう一度押してください。','err');return;}if(!busy)$('file').click();};
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  F=null;$('mapper').innerHTML='';
+  if(/\.(xlsx?|pdf|zip|jpe?g|png|heic)$/i.test(f.name)){msg('CSVファイルではないようです。産直くんで「CSV」の形式で書き出したファイルを選んでください。','err');e.target.value='';return;}
+  try{
+    const rows=parseCSV(decode(await f.arrayBuffer()));
+    if(!rows.length)msg('ファイルの中身が空でした。','err');
+    else{F={name:f.name,rows,hi:findHeader(rows)};msg('');await setupMap();}
+  }catch(err){console.error(err);msg('ファイルを読み取れませんでした。','err');}
+  e.target.value='';
+};
+const headSig=()=>'h'+hash((F.hi>=0?F.head:['none',F.head.length]).join('|'));
+async function setupMap(){
+  const w=F.rows.slice(0,200).reduce((m,r)=>Math.max(m,r.length),0);
+  F.head=Array.from({length:w},(_,i)=>F.hi>=0?(F.rows[F.hi][i]||''):'');
+  F.sk=isSanchoku(F.head);
+  if(F.sk){F.map=[];renderMapper();return;}
+  F.map=guess(F.head);
+  try{const s=(await dbRef.child('maps/'+headSig()).get()).val();if(s&&s.length===w)F.map=s;}catch(e){}
+  renderMapper();
+}
+const makeRecords=id=>F.sk?sanchokuRecords(F.head,F.rows.slice(F.hi+1),id):toRecords(F.rows.slice(F.hi+1),F.map,id);
+function renderMapper(){
+  const body=F.rows.slice(F.hi+1);
+  if(F.sk){
+    $('mapper').innerHTML=`<div class="card"><h2>内容の確認</h2><p class="note">${esc(F.name)}（${body.length.toLocaleString()}行）<br>産直くんの「受注データ」として読み取りました。</p>
+    <div id="preview"></div><div class="bar"><button class="btn solid" id="go">この内容で取り込む</button><button class="btn" id="cancel">やめる</button></div></div>`;
+    $('cancel').onclick=()=>{F=null;$('mapper').innerHTML='';};$('go').onclick=doImport;preview();return;
+  }
+  const ex=i=>{const r=body.find(r=>r[i]);return r?r[i].slice(0,40):'（空欄）';};
+  const label=i=>esc(F.head[i]||(i+1)+'列目');
+  $('mapper').innerHTML=`<div class="card"><h2>項目の確認</h2>
+  <p class="note">${esc(F.name)}（${body.length.toLocaleString()}行）<br>CSVの各列が何にあたるかを自動で判定しました。違っていれば直してください。一度取り込むと、次回からは同じ設定になります。</p>
+  <label class="note" style="display:block;margin:10px 0;"><input type="checkbox" id="hashead" ${F.hi>=0?'checked':''}> このCSVには見出しの行がある</label>
+  <table class="map"><tr><th>CSVの列（例）</th><th>何にあたるか</th></tr>${F.map.map((f,i)=>`<tr class="${f?'on':''}"><td><b>${label(i)}</b><div class="ex">${esc(ex(i))}</div></td>
+  <td><select data-i="${i}" aria-label="${label(i)}の種類">${FIELDS.map(([v,l])=>`<option value="${v}"${v===f?' selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</table>
+  <div id="preview"></div>
+  <div class="bar"><button class="btn solid" id="go">この内容で取り込む</button><button class="btn" id="cancel">やめる</button></div></div>`;
+  $('hashead').onchange=e=>{F.hi=e.target.checked?Math.max(findHeader(F.rows),0):-1;setupMap();};
+  $('mapper').querySelectorAll('select').forEach(s=>s.onchange=()=>{F.map[+s.dataset.i]=s.value;s.closest('tr').className=s.value?'on':'';preview();});
+  $('cancel').onclick=()=>{F=null;$('mapper').innerHTML='';};
+  $('go').onclick=doImport;
+  preview();
+}
+function preview(){
+  const has=f=>F.map.includes(f),el=$('preview');
+  const ok=F.sk||has('cn')||has('ct')||has('cc');$('go').disabled=!ok;
+  if(!ok){el.innerHTML='<div class="err">「お客様：氏名」か「お客様：電話番号」にあたる列を選んでください。</div>';return;}
+  const res=makeRecords('x'),cs=buildCustomers(res.recs);
+  const ds=Object.values(res.recs).map(r=>r.d).filter(Boolean).sort();
+  const sum=cs.reduce((s,c)=>s+c.total,0),n=cs.reduce((s,c)=>s+c.orders.length,0);
+  el.innerHTML=`<div class="ok">お客様 ${cs.length.toLocaleString()}名${res.isSale?`　購入 ${n.toLocaleString()}回　合計 ${yen(sum)}`:'（購入履歴のない、お客様だけのデータとして取り込みます）'}</div>`+
+    (F.sk?`<div class="note">受注 ${Object.keys(res.recs).length.toLocaleString()}件　受注日 ${slash(ds[0])} ～ ${slash(ds[ds.length-1])}<br>同じ日の注文は、届け先が複数でも「1回」と数えます。金額は運賃などを含む税込みです。</div>`:'')+
+    (res.isSale?'<div class="note">合計金額が産直くんの画面と合っているか、ここで確かめてください。</div>':'')+
+    (!F.sk&&res.isSale&&!has('d')&&!has('s')?'<div class="err">購入日にあたる列が選ばれていません。</div>':'')+
+    (res.badDate?`<div class="err">日付として読み取れない欄が${res.badDate}か所あります。</div>`:'')+
+    (res.skipped?`<div class="note">お客様の情報が空の${res.skipped}行は取り込みません。</div>`:'');
+}
+async function doImport(){
+  if(busy||!F)return;
+  busy=true;$('mapper').querySelectorAll('button,select,input').forEach(x=>{x.disabled=true;});
+  msg('取り込みの準備中…');scrollTo(0,0);
+  try{
+    const now=Date.now(),id='b'+now,res=makeRecords(id);
+    const cur=(await dbRef.child('records').get()).val()||{};
+    const up={};let add=0,chg=0,same=0;
+    const flat=x=>JSON.stringify(Object.keys(x).sort().map(k=>[k,x[k]]));
+    for(const k in res.recs){
+      const x=res.recs[k],old=cur[k];
+      if(!old){add++;up['records/'+k]=x;continue;}
+      const merged=Object.assign({},x.i?{}:old,x,{b:old.b});
+      if(flat(merged)===flat(old))same++;else{chg++;up['records/'+k]=merged;}
+    }
+    if(add)await dbRef.child('batches/'+id).set({name:F.name,at:now,add});   // 途中で切れても取り消せるよう先に記録
+    await saveAll(up,(a,b)=>msg('取り込み中… '+a+' / '+b+'　画面を閉じないでください'));
+    if(!F.sk)await dbRef.child('maps/'+headSig()).set(F.map);
+    await stamp();await load();
+    F=null;$('mapper').innerHTML='';
+    msg(`取り込みが終わりました。新しく追加 ${add}件、内容を更新 ${chg}件、登録済み ${same}件。`,'ok');
+  }catch(e){
+    console.error(e);msg('途中で保存に失敗しました。電波の状態を確認して、もう一度取り込んでください（二重にはなりません）。','err');
+    $('mapper').querySelectorAll('button,select,input').forEach(x=>{x.disabled=false;});
+  }
+  busy=false;
+}
+function renderBatches(){
+  const ks=Object.keys(BATCHES).sort((a,b)=>BATCHES[b].at-BATCHES[a].at);
+  $('batches').innerHTML=ks.map(k=>{const b=BATCHES[k];return `<div class="batch"><div><b>${esc(b.name)}</b><br>${esc(new Date(b.at).toLocaleString('ja-JP',{dateStyle:'medium',timeStyle:'short'}))}　追加 ${esc(b.add)}件</div><button class="btn danger" data-b="${esc(k)}">取り消す</button></div>`;}).join('')||'<p class="note">まだ取り込みはありません。</p>';
+}
+$('batches').onclick=async e=>{
+  const id=e.target.dataset.b;if(!id||busy)return;
+  if(!confirm('「'+BATCHES[id].name+'」で追加したデータを、すべての端末から削除します。元のCSVを取り込み直せば戻せます。よろしいですか？'))return;
+  busy=true;
+  try{
+    const cur=(await dbRef.child('records').get()).val()||{},up={};
+    for(const k in cur)if(cur[k].b===id)up['records/'+k]=null;
+    await saveAll(up,(a,b)=>msg('削除中… '+a+' / '+b));
+    await dbRef.child('batches/'+id).remove();await stamp();await load();msg('取り消しました。','ok');
+  }catch(err){console.error(err);msg('取り消しに失敗しました。もう一度お試しください。','err');}
+  busy=false;
+};
+
+/* ===== 開始 ===== */
+(function(){
+  if(typeof firebase==='undefined'){dot('接続失敗','#c0392b');$('list').innerHTML='<div class="empty">インターネットに接続してから開き直してください。</div>';return;}
+  firebase.initializeApp(FIREBASE_CONFIG);
+  let started=false;
+  firebase.auth().onAuthStateChanged(u=>{
+    if(!u||started)return;started=true;
+    dbRef=firebase.database().ref(FIREBASE_PATH);
+    // 別の端末で取り込みがあったときだけ読み直す
+    dbRef.child('stamp').on('value',s=>{const v=s.val();if(!ready||(v!==lastStamp&&!busy)){lastStamp=v;load();}},
+      err=>{console.error(err);dot('読込失敗','#c0392b');$('list').innerHTML='<div class="empty">データを見る権限がありません。ログインし直してください。</div>';});
+  });
+})();
+</script>
+<script>
+/* アプリバージョン表示 */
+(function(){fetch('version.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){var v=d&&(d.v||d.version);if(!v)return;var e=document.createElement('div');e.textContent='v'+v;e.style.cssText='position:fixed;right:5px;bottom:4px;z-index:99999;font-size:13px;font-weight:700;color:#555;background:rgba(255,255,255,0.85);padding:3px 10px;border-radius:9px;pointer-events:none;font-family:sans-serif;';document.body.appendChild(e);}).catch(function(){});})();
+</script>
+</body>
+</html>
