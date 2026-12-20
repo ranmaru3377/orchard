@@ -92,6 +92,18 @@ td.sug{background:#fff7e6;color:#9a5a00;text-align:right;font-weight:700;}
     <button class="btn" onclick="carryPrice()">前年単価→今年</button>
     <button class="btn" onclick="togglePricePaste()">📋 単価を貼付更新</button>
   </div>
+  <div class="bar">
+    <button class="btn solid" onclick="toggleBulk()">📄 注文書から一括登録</button>
+  </div>
+  <div id="bulk-box" class="card" style="display:none;border-color:var(--green-mid);">
+    <div class="note" style="margin-bottom:6px;">注文書からClaudeが作った一覧を貼り付けて「内容を確認」を押します。<b>確認画面で「登録する」を押すまで、何も登録されません。</b><br>1行に1つ：分類 | 農薬名 | 容量 | 単位 | 単価 | 系統 | 希釈 | 収穫前 | 回数（空欄可）</div>
+    <textarea id="bulk-data" placeholder="例）殺菌剤 | 農薬の名前 | 500g | 袋 | 1200 |  | 2000倍 | 前日 | 3" style="width:100%;min-height:120px;font-size:16px;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;"></textarea>
+    <div class="bar" style="margin:8px 0 0;">
+      <button class="btn solid" onclick="bulkCheck()">内容を確認</button>
+      <button class="btn" onclick="toggleBulk()">閉じる</button>
+    </div>
+    <div id="bulk-preview" style="margin-top:10px;"></div>
+  </div>
   <div id="price-paste" style="display:none;background:#fff7e6;border:1px solid #f0c060;border-radius:10px;padding:11px;margin-bottom:10px;">
     <div class="note" style="margin-bottom:6px;">注文書や見積を見ながら、<b>農薬名　単価</b> の順で1行ずつ貼り付け／入力 →「今年の単価を更新」。<br>（タブ・カンマ・スペース区切りOK。名前が一致する農薬の<span id="pp-year"></span>年単価を上書き）</div>
     <textarea id="price-data" placeholder="例）10kg(L)\t120&#10;5㎏強化(L)\t105" style="width:100%;min-height:90px;font-size:0.8rem;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;"></textarea>
@@ -339,8 +351,138 @@ function importPrices(){
   alert('✅ '+updated+'件の単価を更新しました'+(notfound.length?`\n（名前が一致せず未更新：${notfound.join('、')}）`:''));
 }
 
+// ===== 注文書からの一括登録 =====
+// 1行＝分類|農薬名|容量|単位|単価|系統|希釈|収穫前|回数。数量は扱わない。
+const BULK_INFO=[['unit','単位'],['frac','系統'],['dil','希釈'],['phi','収穫前'],['maxuse','回数']];
+let bulkRows=[];
+function normKey(s){ return String(s||'').normalize('NFKC').replace(/\s/g,'').toLowerCase().replace(/ℓ/g,'l').replace(/リットル/g,'l'); }
+function toggleBulk(){ const b=document.getElementById('bulk-box'); b.style.display=b.style.display==='none'?'block':'none'; }
+function parseBulk(txt){
+  const rows=[], seen=new Set(), bad=[]; let dup=0;
+  txt.split(/\r?\n/).forEach(line=>{
+    let t=line.trim(); if(!t||/^[`\s|｜:\-]+$/.test(t))return;
+    let p;
+    if(/[|｜]/.test(t)){
+      p=t.split(/[|｜]/);
+      if(p.length>9&&!p[0].trim()) p.shift();   // 表の左端の | を外す
+    } else if(line.includes('\t')) p=line.split('\t');
+    else { bad.push(t); return; }
+    p=p.map(x=>x.trim());
+    if(p[1]==='農薬名')return;   // 見出し行
+    if(!p[1]){ bad.push(t); return; }
+    const k=normKey(p[1])+'|'+normKey(p[2]); if(seen.has(k)){ dup++; return; } seen.add(k);
+    const price=parseFloat((p[4]||'').normalize('NFKC').replace(/[^\d.]/g,''));
+    rows.push({cat:p[0],name:p[1],cap:p[2]||'',unit:p[3]||'',price:price>0?price:0,frac:p[5]||'',dil:p[6]||'',phi:p[7]||'',maxuse:p[8]||''});
+  });
+  return {rows,bad,dup};
+}
+// 名前の先頭が6割以上（3文字以上）同じなら「似た名前」とみなす
+function similarName(a,b){
+  const k=s=>normKey(s).replace(/\d+$/,'');   // 「スミチオン500」の末尾の数字は比べない
+  a=k(a); b=k(b); if(b.length>=3&&a.length>=3&&(a.includes(b)||b.includes(a)))return true;   // 「ICボルドー48Q」と「ボルドー」
+  const m=Math.min(a.length,b.length); if(!m)return false;
+  let n=0; while(n<m&&a[n]===b[n])n++;
+  return n>=3&&n/m>=0.6;
+}
+// 登録名が注文書の農薬名の略称か： 'same'=同じとみなす / 'other'=容量違い / 'unsure'=利用者が選ぶ
+function nameFit(m,r){
+  const a=normKey(m.name), b=normKey(r.name), cap=parseCapBase(normKey(r.cap));
+  if(m.cap&&normKey(m.cap)!==normKey(r.cap)) return 'other';
+  if(b.startsWith(a)) return 'same';
+  let n=0; while(n<a.length&&a[n]===b[n])n++;
+  const s=a.slice(n), num=/^\d+$/.test(s)&&Number(s)>=100;
+  if(n>=3&&cap&&(num||/^[\d.]+(kg|g|ml|l)$/.test(s))) return (num?Number(s):parseCapBase(s))===cap?'same':'other';
+  return 'unsure';
+}
+// target: 'new'=新規 / 農薬id=既存に反映 / ''=利用者が選ぶ / 'skip'=登録しない
+function matchBulk(r){
+  const same=materials.filter(m=>normKey(m.name)===normKey(r.name));
+  const exact=same.filter(m=>normKey(m.cap)===normKey(r.cap));
+  const blank=same.filter(m=>!normKey(m.cap));
+  r.cands=materials.filter(m=>similarName(m.name,r.name)).map(m=>m.id);
+  if(exact.length) r.target=exact[0].id;
+  else if(r.cap&&blank.length) r.target=blank[0].id;
+  else if(same.length&&!r.cap) r.target='';
+  else {
+    // 「オリオン水和剤40」に対して登録名が「オリオン」のような略称1件だけなら、それに反映
+    // 登録名に容量が付いていれば（スコア250・オキシラン1kg）容量も見比べ、違う容量のものは除く
+    const c=materials.filter(m=>r.cands.includes(m.id)).map(m=>({m,fit:nameFit(m,r)})).filter(x=>x.fit!=='other');
+    const ok=c.filter(x=>x.fit==='same');
+    r.target=ok.length===1?ok[0].m.id:c.length&&!same.length?'':'new';
+  }
+}
+function bulkCheck(){
+  if(!SYNC.ready){ alert('クラウドのデータを読み込み中です。右上が「同期済 ✓」になってから、もう一度押してください。'); return; }
+  const {rows,bad,dup}=parseBulk(document.getElementById('bulk-data').value);
+  if(!rows.length){ alert('読み取れる行がありません。Claudeが作った一覧をそのまま貼り付けてください。'); return; }
+  const taken=new Set();   // 同じ登録済み農薬に2行が重なったら、2行目以降は新規にする
+  rows.forEach(r=>{ if(!cats.includes(r.cat)) r.cat=''; matchBulk(r); if(taken.has(r.target)) r.target='new'; else if(r.target&&r.target!=='new') taken.add(r.target); });
+  bulkRows=rows; bulkRows.y=curYear(); bulkRows.bad=bad; bulkRows.dup=dup;
+  renderBulk();
+}
+function bulkNote(r){
+  if(r.target==='skip') return '登録しません';
+  if(r.target==='') return '<b style="color:#c0392b;">似た名前の農薬があります。選んでください</b>';
+  if(r.target==='new') return '<b style="color:#2d7a2d;">新しく追加</b>';
+  const m=materials.find(x=>x.id===r.target); if(!m) return '<b style="color:#c0392b;">選び直してください</b>';
+  const ch=[], keep=[];
+  [['cat','分類'],['cap','容量'],...BULK_INFO].forEach(([f,l])=>{
+    if(!r[f])return;
+    if(!m[f]) ch.push(l+'を追加'); else if(normKey(m[f])!==normKey(r[f])) keep.push(`${l}は今の「${esc(m[f])}」のまま`);
+  });
+  const old=num(((m.years||{})[bulkRows.y]||{}).p);
+  if(r.price&&r.price!==old) ch.push(old?`単価 ${old.toLocaleString()}→${r.price.toLocaleString()}円`:'単価を追加');
+  return (ch.length?'<b style="color:var(--blue);">登録済み：'+ch.join('、')+'</b>':'登録済み：変更なし')+(keep.length?'<br>'+keep.join('、'):'');
+}
+function renderBulk(){
+  const el=document.getElementById('bulk-preview'); if(!bulkRows.length){ el.innerHTML=''; return; }
+  const c={n:0,u:0,q:0,s:0}; bulkRows.forEach(r=>{ c[r.target==='new'?'n':r.target==='skip'?'s':r.target===''?'q':'u']++; });
+  let h=`<div style="font-size:0.85rem;font-weight:700;margin-bottom:6px;">新しく追加 ${c.n}件／登録済み ${c.u}件／選択が必要 ${c.q}件${c.s?`／登録しない ${c.s}件`:''}</div>`;
+  if(bulkRows.dup) h+=`<div class="note">貼り付けた一覧の中で重複していた${bulkRows.dup}行は、1つにまとめました。</div>`;
+  if(bulkRows.bad.length) h+=`<div class="note" style="color:#c0392b;">読み取れなかった行：${bulkRows.bad.map(esc).join(' ／ ')}</div>`;
+  h+=`<div class="note" style="color:#9a5a00;">希釈・収穫前・回数は、必ず製品ラベルと見比べてください。単価は${bulkRows.y}年の単価に入ります。</div>`;
+  bulkRows.forEach((r,i)=>{
+    const opts=[['new','新しく追加する'],...r.cands.map(id=>{const m=materials.find(x=>x.id===id);return m?[id,'登録済み「'+m.name+(m.cap?' '+m.cap:'')+'」と同じ']:null;}).filter(Boolean),['skip','登録しない']];
+    const info=[r.price?r.price.toLocaleString()+'円':'',...BULK_INFO.map(([f,l])=>r[f]?l+' '+esc(r[f]):'')].filter(Boolean).join('　');
+    h+=`<div style="padding:9px 0;border-top:1px solid #eee;${r.target==='skip'?'opacity:.5;':''}">
+      <div style="font-size:0.9rem;font-weight:700;">${esc(r.name)} ${esc(r.cap)}</div>
+      <div style="font-size:0.78rem;margin:3px 0;">${info}</div>
+      <div style="font-size:0.76rem;margin:3px 0;">${bulkNote(r)}</div>
+      <div class="bar" style="margin:4px 0 0;">
+        <select aria-label="分類" onchange="bulkRows[${i}].cat=this.value;renderBulk()">${catOpts(r.cat).replace('<option value=""></option>','<option value="">未分類</option>')}</select>
+        <select aria-label="登録方法" style="max-width:100%;" onchange="bulkRows[${i}].target=this.value;renderBulk()">${r.target===''?'<option value="" selected>選んでください</option>':''}${opts.map(([v,t])=>`<option value="${esc(v)}" ${v===r.target?'selected':''}>${esc(t)}</option>`).join('')}</select>
+      </div></div>`;
+  });
+  h+=`<div class="bar" style="margin:10px 0 0;"><button class="btn solid" style="flex:1;padding:12px;" onclick="bulkApply()">この内容で登録する</button><button class="btn" onclick="bulkRows=[];renderBulk()">やめる</button></div>`;
+  el.innerHTML=h;
+}
+function bulkApply(){
+  const act=bulkRows.filter(r=>r.target!=='skip');
+  const wait=act.filter(r=>r.target===''||(r.target!=='new'&&!materials.some(m=>m.id===r.target)));
+  if(wait.length){ alert('登録方法を選んでいない農薬があります：\n'+wait.map(r=>r.name+' '+r.cap).join('\n')); return; }
+  const used={}; for(const r of act){ if(r.target==='new')continue; if(used[r.target]){ alert('「'+used[r.target]+'」と「'+r.name+' '+r.cap+'」が、同じ登録済みの農薬を指しています。どちらかを「新しく追加する」に変えてください。'); return; } used[r.target]=r.name+' '+r.cap; }
+  if(!act.length){ alert('登録する農薬がありません'); return; }
+  const y=bulkRows.y; let add=0,upd=0;
+  act.forEach((r,i)=>{
+    let m;
+    if(r.target==='new'){
+      m={id:'m'+Date.now()+'b'+i+Math.floor(Math.random()*1000),cat:r.cat,sub:'',name:r.name,cap:r.cap,years:{},plan:{}};
+      BULK_INFO.forEach(([f])=>{ m[f]=r[f]; }); materials.push(m); add++;
+      if(r.price) ydOf(m,y).p=r.price;
+    } else {
+      m=materials.find(x=>x.id===r.target); const before=JSON.stringify(m);
+      ['cat','cap',...BULK_INFO.map(x=>x[0])].forEach(f=>{ if(r[f]&&!m[f]) m[f]=r[f]; });   // 空欄だけ埋める
+      if(r.price) ydOf(m,y).p=r.price;
+      if(JSON.stringify(m)!==before) upd++;
+    }
+  });
+  bulkRows=[]; document.getElementById('bulk-data').value=''; renderBulk(); toggleBulk();
+  persist(); render();
+  alert('✅ 新しく追加 '+add+'件、登録済みの農薬を更新 '+upd+'件');
+}
+
 // ===== 希釈量からの必要数計算（600L×8台＝4800L 基準）=====
-function parseDil(s){ const n=parseFloat(String(s||'').replace(/[^\d.]/g,'')); return n>0?n:0; }
+function parseDil(s){ const m=String(s||'').normalize('NFKC').replace(/,/g,'').match(/\d+(\.\d+)?/); return m?parseFloat(m[0]):0; }   // 「2500～5000倍」は濃い方（先頭の倍数）で計算
 function capUnitType(s){ const u=String(s||'').replace(/[\d.\s]/g,'').toLowerCase(); if(u.includes('ml')||u.includes('cc'))return 'vol'; if(u.includes('kg')||u.includes('g'))return 'wt'; if(u.includes('ℓ')||u.includes('l')||u.includes('リットル'))return 'vol'; return 'wt'; }
 function parseCapBase(s){ const str=String(s||''); const n=parseFloat(str.replace(/[^\d.]/g,'')); if(!(n>0))return 0; const u=str.replace(/[\d.\s]/g,'').toLowerCase(); if(u.includes('kg')||u.includes('㎏'))return n*1000; if(!u.includes('ml')&&(u.includes('ℓ')||u.includes('l')||u.includes('リットル')))return n*1000; return n; }
 function calcParams(){ const v=parseFloat((document.getElementById('calc-vol')||{}).value)||4800; const r=parseFloat((document.getElementById('calc-rounds')||{}).value)||1; return {v,r}; }
