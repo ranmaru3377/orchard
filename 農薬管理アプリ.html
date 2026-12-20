@@ -62,6 +62,34 @@ td.sug{background:#fff7e6;color:#9a5a00;text-align:right;font-weight:700;}
 .order-cat{font-weight:700;color:var(--green);margin:14px 0 4px;border-bottom:1.5px solid var(--green-pale);padding-bottom:4px;}
 .order-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #eee;}
 .order-row .v{font-weight:700;color:var(--amber);font-size:1rem;}
+@media(max-width:420px){.tab-btn{font-size:0.72rem;padding:11px 1px;white-space:nowrap;}}
+/* 棚卸 */
+.tana-total{background:#f0f7ea;border-color:#bcd9a8;text-align:center;}
+#tana-title{font-size:0.82rem;font-weight:700;color:var(--green);}
+#tana-sum{font-size:1.7rem;font-weight:700;color:var(--green);margin:2px 0;}
+#tana-warn:not(:empty){background:#fdecea;border:1px solid #e0a0a0;color:#a02a1c;border-radius:10px;padding:10px;margin-bottom:10px;font-size:0.8rem;line-height:1.7;}
+.tana-cat{display:flex;justify-content:space-between;font-weight:700;color:var(--green);font-size:0.88rem;margin:14px 0 2px;padding:6px 8px;background:var(--green-pale);border-radius:8px;}
+.tana-row{display:grid;grid-template-columns:minmax(0,1fr) 112px 92px 84px;gap:8px;align-items:center;padding:7px 4px;border-bottom:1px solid #e6e6dc;font-size:0.84rem;max-width:760px;}
+.tana-cat{max-width:760px;}
+.tana-row .nm{overflow-wrap:anywhere;}
+.tana-row .nm small{color:var(--text-light);margin-left:4px;}
+.tana-row label{font-size:0.72rem;color:var(--text-light);display:flex;align-items:center;gap:4px;}
+.tana-row input{width:68px;text-align:right;font-size:16px;padding:6px;}
+.tana-row .amt{text-align:right;font-weight:700;}
+@media(max-width:560px){.tana-row{grid-template-columns:auto auto 1fr;}.tana-row .nm{grid-column:1/-1;}}
+#tana-print{display:none;}
+@media print{
+  body.print-tana{background:#fff;padding:0;}
+  body.print-tana>*{display:none!important;}
+  body.print-tana>#tana-print{display:block!important;color:#000;}
+  #tana-print h2{font-size:15pt;margin-bottom:4pt;}
+  #tana-print p{font-size:9.5pt;margin-bottom:8pt;}
+  #tana-print table{width:100%;font-size:9.5pt;}
+  #tana-print th,#tana-print td{border:1px solid #999;padding:3pt 5pt;position:static;background:#fff;color:#000;white-space:normal;}
+  #tana-print .r{text-align:right;white-space:nowrap;}
+  #tana-print tr{break-inside:avoid;}
+  #tana-print .st td{font-weight:700;}
+}
 </style>
 </head>
 <body>
@@ -76,6 +104,7 @@ td.sug{background:#fff7e6;color:#9a5a00;text-align:right;font-weight:700;}
 <div class="tabs">
   <button class="tab-btn active" onclick="showPage('table',event)">📋 在庫表</button>
   <button class="tab-btn" onclick="showPage('order',event)">🛒 発注リスト</button>
+  <button class="tab-btn" onclick="showPage('tana',event)">📊 棚卸</button>
   <button class="tab-btn" onclick="showPage('cat',event)">⚙ 設定</button>
 </div>
 
@@ -137,6 +166,22 @@ td.sug{background:#fff7e6;color:#9a5a00;text-align:right;font-weight:700;}
   <div class="note" style="margin-bottom:8px;">発注予定（手入力）が1以上の農薬を一覧表示します。発注の控えにお使いください。</div>
   <div id="order-content"></div>
 </div>
+
+<!-- 棚卸ページ（確定申告用） -->
+<div id="page-tana" class="page">
+  <div class="bar">
+    <label for="tana-year" style="font-size:0.8rem;color:var(--text-light);">棚卸する年</label>
+    <input type="number" id="tana-year" style="width:84px;" onchange="renderTana()">
+    <label style="font-size:0.82rem;display:flex;align-items:center;gap:5px;"><input type="checkbox" id="tana-only" onchange="renderTana()"> 在庫があるものだけ表示</label>
+    <button class="btn" onclick="printTana()">🖨 印刷する</button>
+  </div>
+  <div class="card tana-total"><div id="tana-title"></div><div id="tana-sum"></div><div class="note" id="tana-info"></div></div>
+  <div id="tana-warn"></div>
+  <div class="note" style="margin-bottom:8px;">12月31日に残っている数を「残り」に入れてください。使いかけは 0.5 のように入れられます。在庫表の「現在庫」「単価」と同じデータで、自動で保存されます。</div>
+  <div id="tana-list"></div>
+</div>
+
+<div id="tana-print"></div>
 
 <!-- 設定ページ -->
 <div id="page-cat" class="page">
@@ -213,6 +258,7 @@ function curYear(){ return parseInt(document.getElementById('mat-year').value)||
 function init(){
   document.getElementById('mat-year').value=new Date().getFullYear();
   document.getElementById('order-year').value=new Date().getFullYear();
+  const now=new Date(); document.getElementById('tana-year').value=now.getFullYear()-(now.getMonth()<3?1:0);   // 1〜3月は申告する前年を開く
   renderCatList(); renderSubMgr();
   render();
 }
@@ -222,6 +268,8 @@ function showPage(name,e){
   document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
   document.getElementById('page-'+name).classList.add('active');
   e.target.classList.add('active');
+  document.body.classList.toggle('print-tana',name==='tana');   // 棚卸タブでは棚卸表だけを印刷する
+  if(name==='tana') renderTana();
   if(name==='order') renderOrder();
   if(name==='cat'){ renderCatList(); renderSubMgr(); }
   if(name==='table') render();
@@ -259,7 +307,7 @@ function render(){
     const suggest=Math.max(0, pu-have);
     const plan=planOf(it,y);
     const price=num(td.p);
-    const stockVal=num(td.e)*price;   // 在庫金額 = 現在庫 × 単価
+    const stockVal=Math.round(num(td.e)*price);   // 在庫金額 = 現在庫 × 単価
     stockValTotal+=stockVal;
     h+=`<tr>
       <td><select onchange="setField('${it.id}','cat',this.value)">${catOpts(it.cat)}</select></td>
@@ -542,6 +590,63 @@ function renderOrder(){
   el.innerHTML=h;
 }
 
+// ===== 棚卸（確定申告用） =====
+function tanaYear(){ return parseInt(document.getElementById('tana-year').value)||new Date().getFullYear(); }
+function tanaVal(it,y){ const d=(it.years&&it.years[y])||{}; const e=num(d.e), p=num(d.p); return {e,p,v:Math.round(e*p)}; }
+function yen(n){ return '¥'+n.toLocaleString(); }
+function qty(n){ return n.toLocaleString(undefined,{maximumFractionDigits:3}); }
+function tanaGroups(){
+  const g=cats.map(c=>[c,materials.filter(m=>m.cat===c)]);
+  g.push(['未分類',materials.filter(m=>!cats.includes(m.cat))]);
+  g.forEach(x=>x[1].sort((a,b)=>(a.name||'').localeCompare(b.name||'')||(a.cap||'').localeCompare(b.cap||'')));
+  return g.filter(x=>x[1].length);
+}
+function renderTana(){
+  const y=tanaYear(), only=document.getElementById('tana-only').checked;
+  let h='';
+  tanaGroups().forEach(([c,list],i)=>{
+    const rows=only?list.filter(m=>tanaVal(m,y).e!==0):list; if(!rows.length)return;
+    h+=`<div class="tana-cat"><span>${esc(c)}</span><span id="tana-sub-${i}"></span></div>`;
+    h+=rows.map(m=>{ const t=tanaVal(m,y); const nm=esc(m.name||'(名称未設定)');
+      return `<div class="tana-row"><div class="nm">${nm}<small>${esc(m.cap)}</small></div>
+        <label>残り<input type="number" min="0" step="any" inputmode="decimal" aria-label="${nm} 残り" value="${t.e||''}" placeholder="0" onchange="setTana('${esc(m.id)}','e',this)"></label>
+        <label><input type="number" min="0" step="any" inputmode="decimal" aria-label="${nm} 単価" value="${t.p||''}" placeholder="単価" onchange="setTana('${esc(m.id)}','p',this)">円</label>
+        <div class="amt" id="tana-v-${esc(m.id)}"></div></div>`; }).join('');
+  });
+  document.getElementById('tana-list').innerHTML=h||'<div class="empty">'+(materials.length?'在庫のある農薬がありません':'農薬がまだありません')+'</div>';
+  updateTana();
+}
+function setTana(id,k,el){
+  if(num(el.value)<0){ alert('0以上の数を入れてください'); renderTana(); return; }
+  setYear(id,tanaYear(),k,el.value); updateTana();   // 入力欄は作り直さず、次の欄へ続けて入力できるようにする
+}
+function updateTana(){
+  const y=tanaYear(); let total=0,n=0; const noPrice=[]; let body='';
+  tanaGroups().forEach(([c,list],i)=>{
+    let sub=0,rows='';
+    list.forEach(m=>{ const t=tanaVal(m,y); sub+=t.v;
+      const el=document.getElementById('tana-v-'+m.id); if(el) el.textContent=t.v?yen(t.v):'-';
+      if(t.e){ n++; if(!t.p) noPrice.push((m.name||'')+(m.cap?' '+m.cap:''));
+        rows+=`<tr><td>${esc(m.name)}</td><td>${esc(m.cap)}</td><td class="r">${qty(t.e)} ${esc(m.unit)}</td><td class="r">${t.p?yen(t.p):'未入力'}</td><td class="r">${t.p?yen(t.v):'-'}</td></tr>`; }
+    });
+    const s=document.getElementById('tana-sub-'+i); if(s) s.textContent='小計 '+yen(sub);
+    if(rows) body+=`<tr class="st"><td colspan="5">${esc(c)}</td></tr>${rows}<tr class="st"><td colspan="4" class="r">${esc(c)} 小計</td><td class="r">${yen(sub)}</td></tr>`;
+    total+=sub;
+  });
+  document.getElementById('tana-title').textContent=y+'年末に残っている農薬の総額';
+  document.getElementById('tana-sum').textContent=yen(total);
+  document.getElementById('tana-info').textContent='在庫のある農薬 '+n+'件';
+  const warn=noPrice.length?`単価が入っていないため、総額に含まれていない農薬が${noPrice.length}件あります：${noPrice.map(esc).join('、')}`:'';
+  document.getElementById('tana-warn').innerHTML=warn;
+  document.getElementById('tana-print').innerHTML=`<h2>${y}年 農薬棚卸表</h2><p>梶原果樹園　${y}年12月31日現在</p>${warn?`<p>※${warn}</p>`:''}<table><thead><tr><th>農薬名</th><th>容量</th><th>数量</th><th>単価</th><th>金額</th></tr></thead><tbody>${body}<tr class="st"><td colspan="4" class="r">合計（${n}件）</td><td class="r">${yen(total)}</td></tr></tbody></table>`;
+}
+function printTana(){
+  if(document.activeElement) document.activeElement.blur();
+  updateTana();
+  if(!materials.some(m=>tanaVal(m,tanaYear()).e)){ alert(tanaYear()+'年の在庫がまだ入力されていません'); return; }
+  window.print();
+}
+
 // ===== カテゴリ設定 =====
 function rowBtns(arr,i,prefix){
   return `<button class="btn" style="padding:5px 9px;" onclick="edit${prefix}(${i})">✏️</button>`
@@ -619,6 +724,7 @@ function applyRemote(d){
   renderCatList(); renderSubMgr();
   const active=document.querySelector('.page.active');
   if(active&&active.id==='page-order') renderOrder(); else render();
+  if(active&&active.id==='page-tana') renderTana();
   lastJSON=snapshotJSON();
   SYNC.applying=false;
 }
